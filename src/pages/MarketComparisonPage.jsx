@@ -1,10 +1,11 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, LayoutGrid, Table as TableIcon, Award } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { MARKET_TYPES } from '../data/marketsData';
 import { compareAllMarkets } from '../utils/calculations';
 import { formatCurrency } from '../utils/formatters';
+import { api } from '../services/api';
 import JourneySteps from '../components/JourneySteps';
 import ActiveCropBar from '../components/ActiveCropBar';
 import SampleDataBanner from '../components/SampleDataBanner';
@@ -12,15 +13,37 @@ import MarketCard from '../components/MarketCard';
 import { EmptyState } from '../components/EmptyState';
 
 export default function MarketComparisonPage() {
-  const { cropInput, activeCrop } = useApp();
+  const { cropInput, activeCrop, backendOnline } = useApp();
   const [sortBy, setSortBy] = useState('netProceeds'); // netProceeds | pricePerQuintal | distanceKm
   const [selectedType, setSelectedType] = useState('All');
   const [viewMode, setViewMode] = useState('cards'); // cards | table
   const [previewWaitDays, setPreviewWaitDays] = useState(0);
+  const [apiMarkets, setApiMarkets] = useState(null);
+
+  useEffect(() => {
+    if (!backendOnline) {
+      setApiMarkets(null);
+      return;
+    }
+    let cancelled = false;
+    api
+      .compareMarkets({ cropInput, waitDays: previewWaitDays, sortBy: 'netProceeds', marketType: 'All' })
+      .then((res) => {
+        if (!cancelled && Array.isArray(res?.markets)) {
+          setApiMarkets(res.markets);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setApiMarkets(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [backendOnline, cropInput, previewWaitDays]);
 
   const calculatedMarkets = useMemo(
-    () => compareAllMarkets(cropInput, previewWaitDays),
-    [cropInput, previewWaitDays]
+    () => apiMarkets || compareAllMarkets(cropInput, previewWaitDays),
+    [apiMarkets, cropInput, previewWaitDays]
   );
 
   const bestId = calculatedMarkets[0]?.id;

@@ -1,17 +1,50 @@
-import { useState } from 'react';
-import { Sparkles, ChevronDown, ChevronUp, Info } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { Sparkles, ChevronDown, ChevronUp, Info, Loader2 } from 'lucide-react';
 import { getGeminiDemoContent } from '../data/aiPlaceholderData';
+import { useApp } from '../context/AppContext';
+import { api } from '../services/api';
 
 /**
- * Dedicated placeholder section for future Google Gemini API integration.
- * Uses clearly labelled demonstration content—never claims a live API connection.
+ * Google Gemini AI Advisor card.
+ * Uses live Flask + Gemini API when configured, and falls back to clearly labelled
+ * demonstration content when Gemini or backend is unavailable.
  */
 export default function GeminiAdvisorCard({ crop, bestMarket, runnerUpMarket, decision, quantityQuintals }) {
+  const { cropInput, language, backendOnline, geminiConfigured } = useApp();
   const [openQuestionId, setOpenQuestionId] = useState('q1');
+  const [aiAnalysis, setAiAnalysis] = useState(null);
+  const [loadingAi, setLoadingAi] = useState(false);
+
+  useEffect(() => {
+    if (!backendOnline || !geminiConfigured || !cropInput?.cropId) {
+      setAiAnalysis(null);
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingAi(true);
+    api
+      .analyzeMarketsWithAI({ cropInput, language })
+      .then((res) => {
+        if (!cancelled && res?.analysis) {
+          setAiAnalysis(res.analysis);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setAiAnalysis(null);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingAi(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [backendOnline, geminiConfigured, cropInput, language]);
 
   if (!crop || !bestMarket || !decision) return null;
 
-  const content = getGeminiDemoContent({
+  const demoContent = getGeminiDemoContent({
     crop,
     bestMarket,
     runnerUpMarket,
@@ -19,8 +52,14 @@ export default function GeminiAdvisorCard({ crop, bestMarket, runnerUpMarket, de
     quantityQuintals,
   });
 
+  const isLiveAi = Boolean(aiAnalysis);
+  const summaryText = aiAnalysis?.summary || demoContent.summary;
+  const reasonText = aiAnalysis?.recommendationReason || demoContent.recommendationReason;
+  const trendText = aiAnalysis?.expenseInsight || demoContent.trendNote;
+  const riskText = aiAnalysis?.sellingConsiderations || demoContent.waitingRisk;
+
   return (
-    <section className="gemini-card" aria-label="Future Google Gemini AI Advisor Preview">
+    <section className="gemini-card" aria-label="Google Gemini AI Advisor">
       <div className="gemini-header">
         <div className="flex items-center gap-3">
           <div
@@ -35,17 +74,26 @@ export default function GeminiAdvisorCard({ crop, bestMarket, runnerUpMarket, de
               justifyContent: 'center',
             }}
           >
-            <Sparkles size={20} />
+            {loadingAi ? <Loader2 size={20} className="spin" /> : <Sparkles size={20} />}
           </div>
           <div>
             <h3 style={{ fontSize: 'var(--text-lg)' }}>Farmer-Friendly AI Advisor</h3>
             <p className="text-xs text-muted">
-              Prepared for future <strong>Google Gemini API</strong> integration via Python Flask backend
+              {isLiveAi ? (
+                <>Live analysis powered by <strong>Google Gemini</strong> via Flask backend</>
+              ) : (
+                <>Prepared for <strong>Google Gemini API</strong> integration via Python Flask backend</>
+              )}
             </p>
           </div>
         </div>
-        <span className="badge badge-gold">
-          <Info size={12} /> Demo Content — Gemini Not Connected
+        <span className={`badge ${isLiveAi ? 'badge-emerald' : 'badge-gold'}`}>
+          <Info size={12} />{' '}
+          {loadingAi
+            ? 'Analyzing with Gemini...'
+            : isLiveAi
+            ? 'Live Google Gemini Analysis'
+            : 'Demo Content — Gemini Not Connected'}
         </span>
       </div>
 
@@ -55,37 +103,37 @@ export default function GeminiAdvisorCard({ crop, bestMarket, runnerUpMarket, de
             <div className="text-xs font-bold text-forest mb-1" style={{ textTransform: 'uppercase', letterSpacing: '0.04em' }}>
               Plain-Language Summary
             </div>
-            <p className="text-sm">{content.summary}</p>
+            <p className="text-sm">{summaryText}</p>
           </div>
 
           <div className="card" style={{ padding: 'var(--space-4)', backgroundColor: 'var(--color-ivory)' }}>
             <div className="text-xs font-bold text-forest mb-1" style={{ textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-              Why This Timing Fits
+              Why Highest Price Isn&rsquo;t Always Best
             </div>
-            <p className="text-sm">{content.recommendationReason}</p>
+            <p className="text-sm">{reasonText}</p>
           </div>
 
           <div className="card" style={{ padding: 'var(--space-4)', backgroundColor: 'var(--color-ivory)' }}>
             <div className="text-xs font-bold text-forest mb-1" style={{ textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-              Sample Price Trend Note
+              {isLiveAi ? 'Transport & Storage Expenses' : 'Sample Price Trend Note'}
             </div>
-            <p className="text-sm">{content.trendNote}</p>
+            <p className="text-sm">{trendText}</p>
           </div>
 
           <div className="card" style={{ padding: 'var(--space-4)', backgroundColor: 'var(--color-ivory)' }}>
             <div className="text-xs font-bold text-gold mb-1" style={{ textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-              Waiting Risks to Watch
+              Selling Considerations &amp; Risks
             </div>
-            <p className="text-sm">{content.waitingRisk}</p>
+            <p className="text-sm">{riskText}</p>
           </div>
         </div>
 
         <div>
           <h4 className="mb-3" style={{ fontSize: 'var(--text-sm)', color: 'var(--color-forest)' }}>
-            Sample Questions Farmers Can Ask (Preview)
+            Common Questions Farmers Ask
           </h4>
           <div className="flex-col gap-2">
-            {content.sampleQuestions.map((item) => {
+            {demoContent.sampleQuestions.map((item) => {
               const isOpen = openQuestionId === item.id;
               return (
                 <div key={item.id}>

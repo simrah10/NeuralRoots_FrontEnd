@@ -4,13 +4,14 @@ import { RotateCcw, TrendingUp, TrendingDown, Minus, ArrowRight } from 'lucide-r
 import { useApp } from '../context/AppContext';
 import { calculateSimulation, TERM_EXPLANATIONS } from '../utils/calculations';
 import { formatCurrency, formatSignedCurrency } from '../utils/formatters';
+import { api } from '../services/api';
 import JourneySteps from '../components/JourneySteps';
 import SampleDataBanner from '../components/SampleDataBanner';
 import RevenueBreakdownChart from '../components/RevenueBreakdownChart';
 import Tooltip from '../components/Tooltip';
 
 export default function SimulatorPage() {
-  const { activeCrop, bestMarket } = useApp();
+  const { activeCrop, bestMarket, backendOnline } = useApp();
 
   const baseline = useMemo(
     () => ({
@@ -33,7 +34,40 @@ export default function SimulatorPage() {
   }, [baseline]);
 
   const baselineResult = useMemo(() => calculateSimulation(baseline), [baseline]);
-  const simResult = useMemo(() => calculateSimulation(sim), [sim]);
+  const localSimResult = useMemo(() => calculateSimulation(sim), [sim]);
+  const [apiSimResult, setApiSimResult] = useState(null);
+
+  useEffect(() => {
+    if (!backendOnline) {
+      setApiSimResult(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      api
+        .calculateSimulation({
+          scenario: sim,
+          baseline,
+          cropId: activeCrop?.id,
+          marketId: bestMarket?.id,
+        })
+        .then((res) => {
+          if (!cancelled && res?.simulation) {
+            setApiSimResult(res.simulation);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setApiSimResult(null);
+        });
+    }, 180);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [backendOnline, sim, baseline, activeCrop?.id, bestMarket?.id]);
+
+  const simResult = apiSimResult || localSimResult;
   const diffNet = simResult.netProceeds - baselineResult.netProceeds;
 
   function update(key, rawValue) {

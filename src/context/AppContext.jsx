@@ -1,7 +1,8 @@
 import { createContext, useContext, useState, useMemo, useEffect } from 'react';
 import { DEFAULT_CROP_FORM, INITIAL_RECENT_COMPARISONS } from '../data/tipsAndHistory';
-import { getCropById } from '../data/cropsData';
+import { CROPS, getCropById } from '../data/cropsData';
 import { compareAllMarkets, evaluateSellDecision } from '../utils/calculations';
+import { api } from '../services/api';
 
 const STORAGE_KEY = 'ssnf_state_v1';
 
@@ -26,6 +27,44 @@ export function AppProvider({ children }) {
   );
   const [language, setLanguage] = useState(persisted?.language || 'en');
   const [hasSubmittedForm, setHasSubmittedForm] = useState(true); // pre-loaded sample so users can explore freely
+  const [crops, setCrops] = useState(CROPS);
+  const [backendOnline, setBackendOnline] = useState(false);
+  const [geminiConfigured, setGeminiConfigured] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    async function syncBackend() {
+      try {
+        const health = await api.health();
+        if (!active) return;
+        const dbConnected = health?.database?.connected !== false;
+        setBackendOnline(dbConnected);
+        setGeminiConfigured(Boolean(health?.geminiConfigured));
+        if (!dbConnected) return;
+
+        const [cropsRes, historyRes] = await Promise.allSettled([
+          api.getCrops(),
+          api.getHistory(6),
+        ]);
+        if (!active) return;
+
+        if (cropsRes.status === 'fulfilled' && Array.isArray(cropsRes.value?.crops) && cropsRes.value.crops.length > 0) {
+          setCrops(cropsRes.value.crops);
+        }
+        if (historyRes.status === 'fulfilled' && Array.isArray(historyRes.value?.history) && historyRes.value.history.length > 0) {
+          setRecentComparisons(historyRes.value.history);
+        }
+      } catch {
+        if (!active) return;
+        setBackendOnline(false);
+        setGeminiConfigured(false);
+      }
+    }
+    syncBackend();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     try {
@@ -38,7 +77,10 @@ export function AppProvider({ children }) {
     }
   }, [cropInput, recentComparisons, language]);
 
-  const activeCrop = useMemo(() => getCropById(cropInput.cropId), [cropInput.cropId]);
+  const activeCrop = useMemo(
+    () => crops.find((c) => c.id === cropInput.cropId) || getCropById(cropInput.cropId),
+    [crops, cropInput.cropId]
+  );
 
   const marketResults = useMemo(() => compareAllMarkets(cropInput, 0), [cropInput]);
 
@@ -80,6 +122,23 @@ export function AppProvider({ children }) {
     };
 
     setRecentComparisons((prev) => [entry, ...prev].slice(0, 6));
+
+    // Persist to Flask SQLite backend asynchronously when available
+    api
+      .submitCropDetails(newInput, language)
+      .then((res) => {
+        setBackendOnline(true);
+        if (res?.comparisonId) {
+          setRecentComparisons((prev) =>
+            prev.map((item, idx) =>
+              idx === 0 ? { ...item, id: res.comparisonId } : item
+            )
+          );
+        }
+      })
+      .catch(() => {
+        // Keep local fallback seamlessly if backend is offline
+      });
   }
 
   function loadComparisonFromHistory(entry) {
@@ -104,6 +163,7 @@ export function AppProvider({ children }) {
   const value = {
     cropInput,
     setCropInput,
+    crops,
     activeCrop,
     marketResults,
     bestMarket,
@@ -113,6 +173,8 @@ export function AppProvider({ children }) {
     language,
     setLanguage,
     hasSubmittedForm,
+    backendOnline,
+    geminiConfigured,
     submitCropComparison,
     loadComparisonFromHistory,
     resetToSampleData,

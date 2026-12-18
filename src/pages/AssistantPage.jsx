@@ -1,31 +1,122 @@
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import { Sprout, Scale, Award, Send, Info, Mic } from 'lucide-react';
+import { Sprout, Scale, Award, Send, Info, Mic, Square, Loader2, Globe } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import GeminiAdvisorCard from '../components/GeminiAdvisorCard';
 import SampleDataBanner from '../components/SampleDataBanner';
 import ActiveCropBar from '../components/ActiveCropBar';
+import { api } from '../services/api';
 
 const QUICK_PROMPTS = [
-  'Should I sell today or wait a few days?',
-  'Why is the closest market not always best?',
-  'How can I lower my transport cost?',
-  'What happens if my crop loses freshness?',
+  'Which market should I sell my crop in?',
+  'Why is this market more profitable?',
+  'Should I sell now or wait?',
+  'How much money will I receive after expenses?',
+  'What does net profit mean?',
+];
+
+const ASSISTANT_LANGUAGES = [
+  { code: 'en', label: 'English' },
+  { code: 'hi', label: 'Hindi (हिन्दी)' },
+  { code: 'te', label: 'Telugu (తెలుగు)' },
 ];
 
 export default function AssistantPage() {
-  const { activeCrop, bestMarket, runnerUpMarket, sellDecision } = useApp();
+  const { cropInput, activeCrop, bestMarket, runnerUpMarket, sellDecision, language, setLanguage, backendOnline, geminiConfigured } = useApp();
   const [question, setQuestion] = useState('');
-  const [submittedNotice, setSubmittedNotice] = useState(null);
+  const [messages, setMessages] = useState([]);
+  const [isSending, setIsSending] = useState(false);
+  const [isRecording, setIsRecording] = useState(false);
+  const [statusMessage, setStatusMessage] = useState(null);
+  const mediaRecorderRef = useRef(null);
+  const chunksRef = useRef([]);
 
-  function handleAsk(e) {
+  async function handleAsk(e) {
     e.preventDefault();
     const cleaned = question.trim();
-    if (!cleaned) return;
-    setSubmittedNotice(
-      `Your question ("${cleaned}") is ready to be answered once Google Gemini is connected to the backend. For now, please view the sample questions and answers below.`
-    );
+    if (!cleaned || isSending) return;
+
+    setStatusMessage(null);
     setQuestion('');
+    setMessages((prev) => [...prev, { id: `q-${Date.now()}`, role: 'user', text: cleaned }]);
+    setIsSending(true);
+
+    try {
+      const res = await api.askAssistant({ question: cleaned, cropInput, language });
+      setMessages((prev) => [
+        ...prev,
+        { id: `a-${Date.now()}`, role: 'assistant', text: res.answer },
+      ]);
+    } catch (err) {
+      setStatusMessage(
+        err.message ||
+          'Google Gemini is currently unavailable. Please review the sample questions and market breakdown below.'
+      );
+    } finally {
+      setIsSending(false);
+    }
+  }
+
+  async function handleVoiceToggle() {
+    if (isSending) return;
+
+    if (isRecording && mediaRecorderRef.current) {
+      mediaRecorderRef.current.stop();
+      setIsRecording(false);
+      return;
+    }
+
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setStatusMessage('Voice recording is not supported in this browser. You can still type your question.');
+      return;
+    }
+
+    setStatusMessage(null);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mimeType = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '';
+      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+      chunksRef.current = [];
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) chunksRef.current.push(ev.data);
+      };
+
+      recorder.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const blob = new Blob(chunksRef.current, { type: recorder.mimeType || 'audio/webm' });
+        if (blob.size === 0) {
+          setStatusMessage('No audio recorded. Please hold/tap the mic and speak clearly.');
+          return;
+        }
+        setIsSending(true);
+        try {
+          const res = await api.askAssistantVoice({
+            audioBlob: blob,
+            filename: 'question.webm',
+            cropInput,
+            language,
+          });
+          setMessages((prev) => [
+            ...prev,
+            { id: `vq-${Date.now()}`, role: 'user', text: res.transcript, isVoice: true },
+            { id: `va-${Date.now()}`, role: 'assistant', text: res.answer },
+          ]);
+        } catch (err) {
+          setStatusMessage(
+            err.message || 'Could not process voice recording. You can type your question instead.'
+          );
+        } finally {
+          setIsSending(false);
+        }
+      };
+
+      mediaRecorderRef.current = recorder;
+      recorder.start();
+      setIsRecording(true);
+    } catch {
+      setStatusMessage('Microphone permission denied. Please allow mic access or type your question.');
+    }
   }
 
   return (
@@ -52,16 +143,37 @@ export default function AssistantPage() {
 
           <ActiveCropBar />
 
-          {/* Simple Question Box (Ready for Future Gemini Connection) */}
+          {/* Question & Push-to-Talk Voice Box */}
           <section className="card mb-6">
             <div className="flex items-center justify-between gap-3 flex-wrap mb-3">
-              <h2 className="card-title">Ask a Question</h2>
-              <span className="badge badge-gold">
-                <Info size={13} /> Demo Preview — Gemini Not Connected Yet
-              </span>
+              <h2 className="card-title">Ask a Question (Text or Voice)</h2>
+              <div className="flex items-center gap-2 flex-wrap">
+                <label htmlFor="assistant-lang" className="text-xs font-semibold text-muted flex items-center gap-1">
+                  <Globe size={13} /> Language:
+                </label>
+                <select
+                  id="assistant-lang"
+                  className="form-control"
+                  style={{ width: 'auto', minHeight: 36, padding: '0.25rem 0.6rem', fontSize: 'var(--text-xs)' }}
+                  value={language}
+                  onChange={(e) => setLanguage(e.target.value)}
+                >
+                  {ASSISTANT_LANGUAGES.map((l) => (
+                    <option key={l.code} value={l.code}>
+                      {l.label}
+                    </option>
+                  ))}
+                </select>
+                <span className={`badge ${backendOnline && geminiConfigured ? 'badge-emerald' : 'badge-gold'}`}>
+                  <Info size={13} />{' '}
+                  {backendOnline && geminiConfigured
+                    ? 'Google Gemini Connected'
+                    : 'Demo Preview — Gemini Not Connected'}
+                </span>
+              </div>
             </div>
             <p className="text-sm mb-4">
-              Type a question in plain English or tap one of the common questions below. Live answers will turn on when Google Gemini is connected.
+              Type a question or tap the microphone to speak in English, Hindi, or Telugu. Tap the mic again to send.
             </p>
 
             <form onSubmit={handleAsk} className="flex gap-2 flex-wrap">
@@ -76,22 +188,22 @@ export default function AssistantPage() {
                 placeholder={`Ask about selling ${activeCrop.name}...`}
                 value={question}
                 onChange={(e) => setQuestion(e.target.value)}
+                disabled={isSending}
               />
-              <button type="submit" className="btn btn-primary btn-lg" disabled={!question.trim()}>
-                <Send size={17} /> Send
+              <button type="submit" className="btn btn-primary btn-lg" disabled={!question.trim() || isSending}>
+                {isSending ? <Loader2 size={17} /> : <Send size={17} />} Send
               </button>
               <button
                 type="button"
-                className="btn btn-subtle btn-lg"
-                title="Voice questions planned for future release"
-                aria-label="Voice question planned for future release"
-                onClick={() =>
-                  setSubmittedNotice(
-                    'Voice questions in English and regional languages will be added in a future update.'
-                  )
-                }
+                className={`btn btn-lg ${isRecording ? 'btn-primary' : 'btn-subtle'}`}
+                style={isRecording ? { backgroundColor: 'var(--color-danger)', borderColor: 'var(--color-danger)' } : undefined}
+                title={isRecording ? 'Stop recording and send' : 'Push-to-talk voice question'}
+                aria-label={isRecording ? 'Stop recording and send voice question' : 'Record voice question'}
+                onClick={handleVoiceToggle}
+                disabled={isSending}
               >
-                <Mic size={18} />
+                {isRecording ? <Square size={18} /> : <Mic size={18} />}
+                {isRecording ? ' Stop' : ''}
               </button>
             </form>
 
@@ -108,9 +220,32 @@ export default function AssistantPage() {
               ))}
             </div>
 
-            {submittedNotice && (
+            {messages.length > 0 && (
+              <div className="flex-col gap-3 mt-5" aria-live="polite">
+                {messages.map((msg) => (
+                  <div
+                    key={msg.id}
+                    className="card"
+                    style={{
+                      padding: 'var(--space-3) var(--space-4)',
+                      backgroundColor: msg.role === 'user' ? 'var(--color-sage-soft)' : 'var(--color-ivory)',
+                      borderColor: msg.role === 'user' ? 'var(--color-emerald)' : 'var(--color-border)',
+                    }}
+                  >
+                    <div className="text-xs font-bold text-forest mb-1">
+                      {msg.role === 'user' ? (msg.isVoice ? 'Your Voice Question (Transcript)' : 'Your Question') : 'NeuralRoots AI Advisor'}
+                    </div>
+                    <p className="text-sm" style={{ whiteSpace: 'pre-line' }}>
+                      {msg.text}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {statusMessage && (
               <div className="field-help-box mt-4" role="status">
-                {submittedNotice}
+                {statusMessage}
               </div>
             )}
           </section>

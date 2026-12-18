@@ -321,7 +321,10 @@ export default function CropDetailsPage() {
                           value={form.location}
                           onChange={(e) => updateField('location', e.target.value)}
                         />
-                        <VoiceInputStub fieldLabel="location" />
+                        <VoiceInputStub
+                          fieldLabel="location"
+                          onTranscript={(transcript) => updateField('location', transcript)}
+                        />
                       </div>
                       <datalist id="location-suggestions">
                         {SAMPLE_LOCATIONS.map((loc) => (
