@@ -105,9 +105,15 @@ export default function LandingPage() {
                 Start Selling Smart
                 <ArrowRight size={18} />
               </Link>
-              <a href="#how-it-works" className="btn btn-outline btn-lg">
+              <button
+                type="button"
+                className="btn btn-outline btn-lg"
+                onClick={() =>
+                  document.getElementById('how-it-works')?.scrollIntoView({ behavior: 'smooth' })
+                }
+              >
                 Explore How It Works
-              </a>
+              </button>
             </div>
             <div className="hero-trust-row">
               <span className="hero-trust-item">

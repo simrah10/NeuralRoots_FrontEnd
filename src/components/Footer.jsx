@@ -43,8 +43,8 @@ export default function Footer() {
             <h4>Tools</h4>
             <Link to="/recommendation">Selling Recommendation</Link>
             <Link to="/simulator">What-If Simulator</Link>
-            <a href="/#how-it-works">How It Works</a>
-            <a href="/#about">About the Project</a>
+            <Link to="/" state={{ scrollTo: 'how-it-works' }}>How It Works</Link>
+            <Link to="/" state={{ scrollTo: 'about' }}>About the Project</Link>
           </div>
 
           <div>
