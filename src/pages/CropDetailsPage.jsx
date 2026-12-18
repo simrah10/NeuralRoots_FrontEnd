@@ -1,43 +1,68 @@
 import { useState, useMemo } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
-import { ArrowRight, RotateCcw, MapPin, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import {
+  ArrowRight,
+  ArrowLeft,
+  RotateCcw,
+  MapPin,
+  AlertCircle,
+  Sprout,
+  Scale,
+  CheckCircle2,
+  Edit3,
+  Package,
+  Calendar,
+} from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { CROPS, QUALITY_GRADES, STORAGE_OPTIONS, SAMPLE_LOCATIONS, getCropById } from '../data/cropsData';
 import { DEFAULT_CROP_FORM } from '../data/tipsAndHistory';
 import { validateCropForm } from '../utils/validation';
 import { compareAllMarkets, toQuintals } from '../utils/calculations';
-import { formatCurrency, formatQuantity } from '../utils/formatters';
-import JourneySteps from '../components/JourneySteps';
+import { formatCurrency, formatQuantity, formatDateReadable } from '../utils/formatters';
 import SampleDataBanner from '../components/SampleDataBanner';
 import VoiceInputStub from '../components/VoiceInputStub';
 import { LoadingState } from '../components/EmptyState';
 
+const STEP_TITLES = [
+  'Select your crop',
+  'Enter crop quantity',
+  'Choose your location',
+  'Selling details & storage',
+  'Review & compare markets',
+];
+
 export default function CropDetailsPage() {
-  const { cropInput, submitCropComparison } = useApp();
+  const { cropInput, setCropInput, submitCropComparison } = useApp();
   const [form, setForm] = useState(cropInput);
+  const [step, setStep] = useState(1);
   const [errors, setErrors] = useState({});
-  const [touched, setTouched] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const navigate = useNavigate();
 
   const selectedCrop = useMemo(() => getCropById(form.cropId), [form.cropId]);
+  const selectedStorage = STORAGE_OPTIONS.find((s) => s.id === form.storageAvailability);
+  const selectedGrade = QUALITY_GRADES.find((g) => g.id === form.qualityGrade);
 
-  // Live preview estimate (only when core values are valid)
   const previewResult = useMemo(() => {
     const qtyQ = toQuintals(form.quantity, form.unit);
     if (!qtyQ || qtyQ <= 0) return null;
-    const ranked = compareAllMarkets(form, 0);
-    return ranked[0] || null;
+    return compareAllMarkets(form, 0)[0] || null;
   }, [form]);
 
   function updateField(name, value) {
     setForm((prev) => {
       const next = { ...prev, [name]: value };
-      if (touched) {
-        setErrors(validateCropForm(next));
-      }
+      // Save draft in context immediately so navigating away or back never loses data
+      setCropInput(next);
       return next;
     });
+    if (errors[name]) {
+      setErrors((prev) => {
+        const copy = { ...prev };
+        delete copy[name];
+        return copy;
+      });
+    }
   }
 
   function handleUnitSwitch(newUnit) {
@@ -47,27 +72,69 @@ export default function CropDetailsPage() {
       newUnit === 'kg'
         ? Math.round(numeric * 100)
         : Number((numeric / 100).toFixed(1));
-    setForm((prev) => ({ ...prev, unit: newUnit, quantity: converted || '' }));
+    const next = { ...form, unit: newUnit, quantity: converted || '' };
+    setForm(next);
+    setCropInput(next);
+  }
+
+  function validateCurrentStep(currentStep) {
+    const allErrors = validateCropForm(form);
+    const stepFields = {
+      1: ['cropId'],
+      2: ['quantity'],
+      3: ['location'],
+      4: ['qualityGrade', 'harvestDate', 'maxWaitDays', 'storageAvailability'],
+    };
+    const fields = stepFields[currentStep] || [];
+    const filtered = {};
+    fields.forEach((f) => {
+      if (allErrors[f]) filtered[f] = allErrors[f];
+    });
+    return filtered;
+  }
+
+  function goNext() {
+    const stepErrors = validateCurrentStep(step);
+    if (Object.keys(stepErrors).length > 0) {
+      setErrors(stepErrors);
+      return;
+    }
+    setErrors({});
+    setStep((prev) => Math.min(5, prev + 1));
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function goBack() {
+    setErrors({});
+    setStep((prev) => Math.max(1, prev - 1));
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function jumpToStep(target) {
+    setErrors({});
+    setStep(target);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   function handleReset() {
     setForm(DEFAULT_CROP_FORM);
+    setCropInput(DEFAULT_CROP_FORM);
     setErrors({});
-    setTouched(false);
+    setStep(1);
   }
 
-  function handleSubmit(e) {
-    e.preventDefault();
-    setTouched(true);
-    const validationErrors = validateCropForm(form);
-    setErrors(validationErrors);
-
-    if (Object.keys(validationErrors).length > 0) {
+  function handleCompare() {
+    const allErrors = validateCropForm(form);
+    if (Object.keys(allErrors).length > 0) {
+      setErrors(allErrors);
+      if (allErrors.cropId) setStep(1);
+      else if (allErrors.quantity) setStep(2);
+      else if (allErrors.location) setStep(3);
+      else setStep(4);
       return;
     }
 
     setIsSubmitting(true);
-    // Short friendly transition so farmers see the comparison being prepared
     setTimeout(() => {
       submitCropComparison({
         ...form,
@@ -79,304 +146,442 @@ export default function CropDetailsPage() {
     }, 450);
   }
 
+  const progressPct = Math.round((step / 6) * 100);
+
   return (
     <div>
       <SampleDataBanner compact />
       <div className="page-wrapper">
         <div className="container">
-          <div className="breadcrumb">
-            <Link to="/">Home</Link> / <Link to="/dashboard">Dashboard</Link> / <span>Crop Details</span>
-          </div>
-
-          <JourneySteps activeStep={1} />
-
-          <div className="page-header">
-            <div>
-              <h1>Enter Your Crop &amp; Location Details</h1>
-              <p>
-                Fill in a few simple details about your harvest. We will compare nearby sample markets and calculate your estimated take-home earnings.
-              </p>
+          <div className="wizard-shell">
+            {/* Simple Progress Indicator */}
+            <div className="wizard-progress-card" role="region" aria-label="Selling progress">
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <div>
+                  <span className="badge badge-forest">Step {step} of 6</span>
+                  <span className="font-semibold text-charcoal ml-2" style={{ marginLeft: 10 }}>
+                    {STEP_TITLES[step - 1]}
+                  </span>
+                </div>
+                <span className="text-sm text-muted font-semibold">
+                  Step 6: Results &amp; Best Market
+                </span>
+              </div>
+              <div
+                className="wizard-progress-track"
+                role="progressbar"
+                aria-valuenow={step}
+                aria-valuemin={1}
+                aria-valuemax={6}
+              >
+                <div className="wizard-progress-fill" style={{ width: `${progressPct}%` }} />
+              </div>
             </div>
-          </div>
 
-          {isSubmitting ? (
-            <LoadingState message={`Comparing markets for ${selectedCrop.name}...`} />
-          ) : (
-            <div className="form-layout">
-              <form className="card" onSubmit={handleSubmit} noValidate>
-                <div className="form-grid">
-                  {/* Location */}
-                  <div className="form-group form-group-full">
-                    <label htmlFor="location" className="form-label">
-                      <MapPin size={15} className="text-emerald" />
-                      Your Village, Town or District <span className="req">*</span>
-                    </label>
-                    <div className="input-with-addon">
-                      <input
-                        id="location"
-                        type="text"
-                        list="location-suggestions"
-                        className={`form-control${errors.location ? ' error' : ''}`}
-                        placeholder="e.g., Nashik, Maharashtra"
-                        value={form.location}
-                        onChange={(e) => updateField('location', e.target.value)}
-                      />
-                      <VoiceInputStub fieldLabel="location" />
+            {isSubmitting ? (
+              <LoadingState message={`Finding the best market for your ${selectedCrop.name}...`} />
+            ) : (
+              <div className="wizard-card">
+                {/* STEP 1: SELECT CROP */}
+                {step === 1 && (
+                  <div>
+                    <h1 className="wizard-step-title flex items-center gap-2">
+                      <Sprout size={28} className="text-emerald" /> Which crop do you want to sell?
+                    </h1>
+                    <p className="wizard-step-desc">
+                      Tap one crop below. We will show nearby market prices for it.
+                    </p>
+
+                    <div className="crop-pick-grid" role="radiogroup" aria-label="Select crop">
+                      {CROPS.map((crop) => {
+                        const selected = form.cropId === crop.id;
+                        return (
+                          <button
+                            key={crop.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={selected}
+                            className={`crop-pick-card${selected ? ' selected' : ''}`}
+                            onClick={() => updateField('cropId', crop.id)}
+                          >
+                            <div className="flex items-center justify-between" style={{ width: '100%' }}>
+                              <span className="font-bold text-forest" style={{ fontSize: 'var(--text-lg)' }}>
+                                {crop.name}
+                              </span>
+                              {selected && <CheckCircle2 size={20} className="text-forest" />}
+                            </div>
+                            <span className="text-xs text-muted">{crop.category}</span>
+                            <span className="text-sm font-semibold text-charcoal tabular-nums">
+                              Sample: {formatCurrency(crop.referencePricePerQuintal)} / qtl
+                            </span>
+                          </button>
+                        );
+                      })}
                     </div>
-                    <datalist id="location-suggestions">
-                      {SAMPLE_LOCATIONS.map((loc) => (
-                        <option key={loc} value={loc} />
-                      ))}
-                    </datalist>
-                    {errors.location ? (
-                      <span className="form-error">
-                        <AlertCircle size={13} /> {errors.location}
-                      </span>
-                    ) : (
-                      <span className="form-hint">
-                        Used to estimate distances and transport charges to nearby agricultural markets.
-                      </span>
+
+                    {errors.cropId && (
+                      <p className="form-error mt-3">
+                        <AlertCircle size={15} /> {errors.cropId}
+                      </p>
                     )}
-                  </div>
 
-                  {/* Crop Name */}
-                  <div className="form-group">
-                    <label htmlFor="cropId" className="form-label">
-                      Crop Name <span className="req">*</span>
-                    </label>
-                    <select
-                      id="cropId"
-                      className={`form-control${errors.cropId ? ' error' : ''}`}
-                      value={form.cropId}
-                      onChange={(e) => updateField('cropId', e.target.value)}
-                    >
-                      {CROPS.map((crop) => (
-                        <option key={crop.id} value={crop.id}>
-                          {crop.name} ({crop.category})
-                        </option>
-                      ))}
-                    </select>
-                    <span className="form-hint">
-                      Sample reference rate: {formatCurrency(selectedCrop.referencePricePerQuintal)} / quintal
-                    </span>
+                    <div className="field-help-box mt-6">
+                      <strong>Tip for {selectedCrop.name}:</strong> {selectedCrop.tip}
+                    </div>
                   </div>
+                )}
 
-                  {/* Quantity + Unit */}
-                  <div className="form-group">
-                    <label htmlFor="quantity" className="form-label">
-                      Quantity Available for Sale <span className="req">*</span>
-                    </label>
-                    <div className="input-with-addon">
+                {/* STEP 2: ENTER QUANTITY */}
+                {step === 2 && (
+                  <div>
+                    <h1 className="wizard-step-title flex items-center gap-2">
+                      <Package size={28} className="text-emerald" /> How much {selectedCrop.name} do you have?
+                    </h1>
+                    <p className="wizard-step-desc">
+                      First pick Quintals or Kilograms, then type the total amount you want to sell.
+                    </p>
+
+                    <div className="form-group mb-5">
+                      <span className="form-label">Choose unit</span>
+                      <div className="unit-toggle" role="radiogroup" aria-label="Quantity unit">
+                        <button
+                          type="button"
+                          role="radio"
+                          aria-checked={form.unit === 'quintals'}
+                          className={`unit-toggle-btn${form.unit === 'quintals' ? ' selected' : ''}`}
+                          onClick={() => handleUnitSwitch('quintals')}
+                        >
+                          Quintals (100 kg)
+                        </button>
+                        <button
+                          type="button"
+                          role="radio"
+                          aria-checked={form.unit === 'kg'}
+                          className={`unit-toggle-btn${form.unit === 'kg' ? ' selected' : ''}`}
+                          onClick={() => handleUnitSwitch('kg')}
+                        >
+                          Kilograms (kg)
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="form-group">
+                      <label htmlFor="quantity" className="form-label">
+                        Enter total {form.unit === 'kg' ? 'kilograms' : 'quintals'} <span className="req">*</span>
+                      </label>
                       <input
                         id="quantity"
                         type="number"
                         min="1"
                         step="any"
                         className={`form-control${errors.quantity ? ' error' : ''}`}
-                        placeholder="e.g., 35"
+                        style={{ fontSize: 'var(--text-xl)', minHeight: 58, fontWeight: 600 }}
+                        placeholder={form.unit === 'kg' ? 'Example: 500' : 'Example: 35'}
                         value={form.quantity}
                         onChange={(e) => updateField('quantity', e.target.value)}
                       />
-                      <select
-                        className="form-control input-addon-select"
-                        aria-label="Quantity unit"
-                        value={form.unit}
-                        onChange={(e) => handleUnitSwitch(e.target.value)}
+                      {errors.quantity ? (
+                        <span className="form-error">
+                          <AlertCircle size={15} /> {errors.quantity}
+                        </span>
+                      ) : (
+                        <div className="field-help-box mt-2">
+                          <strong>Easy guide:</strong> 1 quintal = 100 kg (about 2 standard grain sacks).
+                          {Number(form.quantity) > 0 && (
+                            <> Your total is <strong>{toQuintals(form.quantity, form.unit).toFixed(1)} quintals</strong>.</>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* STEP 3: ENTER OR SELECT LOCATION */}
+                {step === 3 && (
+                  <div>
+                    <h1 className="wizard-step-title flex items-center gap-2">
+                      <MapPin size={28} className="text-emerald" /> Where are you selling from?
+                    </h1>
+                    <p className="wizard-step-desc">
+                      Type your village, town, or district—or tap a nearby city below. We use this to estimate travel distance and vehicle cost.
+                    </p>
+
+                    <div className="form-group mb-5">
+                      <label htmlFor="location" className="form-label">
+                        Your village, town, or district <span className="req">*</span>
+                      </label>
+                      <div className="input-with-addon">
+                        <input
+                          id="location"
+                          type="text"
+                          list="location-suggestions"
+                          className={`form-control${errors.location ? ' error' : ''}`}
+                          style={{ fontSize: 'var(--text-lg)', minHeight: 56 }}
+                          placeholder="Example: Nashik, Maharashtra"
+                          value={form.location}
+                          onChange={(e) => updateField('location', e.target.value)}
+                        />
+                        <VoiceInputStub fieldLabel="location" />
+                      </div>
+                      <datalist id="location-suggestions">
+                        {SAMPLE_LOCATIONS.map((loc) => (
+                          <option key={loc} value={loc} />
+                        ))}
+                      </datalist>
+                      {errors.location && (
+                        <span className="form-error">
+                          <AlertCircle size={15} /> {errors.location}
+                        </span>
+                      )}
+                    </div>
+
+                    <div>
+                      <div className="text-sm font-semibold text-charcoal mb-2">Or tap a sample location:</div>
+                      <div className="quick-chips">
+                        {SAMPLE_LOCATIONS.map((loc) => {
+                          const selected = form.location.trim().toLowerCase() === loc.toLowerCase();
+                          return (
+                            <button
+                              key={loc}
+                              type="button"
+                              className={`quick-chip${selected ? ' selected' : ''}`}
+                              onClick={() => updateField('location', loc)}
+                            >
+                              {loc}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* STEP 4: SELLING PREFERENCES & STORAGE */}
+                {step === 4 && (
+                  <div>
+                    <h1 className="wizard-step-title flex items-center gap-2">
+                      <Calendar size={28} className="text-emerald" /> A few quick selling details
+                    </h1>
+                    <p className="wizard-step-desc">
+                      These help us check whether it is safer to sell today or wait a few days.
+                    </p>
+
+                    <div className="flex-col gap-6">
+                      {/* Quality */}
+                      <div className="form-group">
+                        <span className="form-label">Crop quality <span className="req">*</span></span>
+                        <div className="radio-cards" role="radiogroup" aria-label="Crop quality grade">
+                          {QUALITY_GRADES.map((grade) => {
+                            const selected = form.qualityGrade === grade.id;
+                            return (
+                              <button
+                                key={grade.id}
+                                type="button"
+                                role="radio"
+                                aria-checked={selected}
+                                className={`radio-card${selected ? ' selected' : ''}`}
+                                onClick={() => updateField('qualityGrade', grade.id)}
+                              >
+                                <div className="radio-card-title">{grade.label}</div>
+                                <div className="radio-card-desc">{grade.description}</div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <span className="form-hint">Better quality crops usually get a higher market price.</span>
+                      </div>
+
+                      {/* Storage */}
+                      <div className="form-group">
+                        <span className="form-label">Do you have storage? <span className="req">*</span></span>
+                        <div className="radio-cards" role="radiogroup" aria-label="Storage availability">
+                          {STORAGE_OPTIONS.map((opt) => {
+                            const selected = form.storageAvailability === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                role="radio"
+                                aria-checked={selected}
+                                className={`radio-card${selected ? ' selected' : ''}`}
+                                onClick={() => updateField('storageAvailability', opt.id)}
+                              >
+                                <div className="radio-card-title">{opt.label}</div>
+                                <div className="radio-card-desc">{opt.description}</div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <span className="form-hint">
+                          With your storage, {selectedCrop.name} stays safe for roughly {selectedCrop.shelfLifeDays[form.storageAvailability]} days.
+                        </span>
+                      </div>
+
+                      {/* Harvest Date + Max Wait Days */}
+                      <div className="form-grid">
+                        <div className="form-group">
+                          <label htmlFor="harvestDate" className="form-label">
+                            Harvest date <span className="req">*</span>
+                          </label>
+                          <input
+                            id="harvestDate"
+                            type="date"
+                            className={`form-control${errors.harvestDate ? ' error' : ''}`}
+                            value={form.harvestDate}
+                            onChange={(e) => updateField('harvestDate', e.target.value)}
+                          />
+                          {errors.harvestDate ? (
+                            <span className="form-error">
+                              <AlertCircle size={15} /> {errors.harvestDate}
+                            </span>
+                          ) : (
+                            <span className="form-hint">The day your crop was harvested.</span>
+                          )}
+                        </div>
+
+                        <div className="form-group">
+                          <label htmlFor="maxWaitDays" className="form-label">
+                            How many days can you wait? <span className="req">*</span>
+                          </label>
+                          <input
+                            id="maxWaitDays"
+                            type="number"
+                            min="0"
+                            max="90"
+                            className={`form-control${errors.maxWaitDays ? ' error' : ''}`}
+                            value={form.maxWaitDays}
+                            onChange={(e) => updateField('maxWaitDays', e.target.value)}
+                          />
+                          {errors.maxWaitDays ? (
+                            <span className="form-error">
+                              <AlertCircle size={15} /> {errors.maxWaitDays}
+                            </span>
+                          ) : (
+                            <span className="form-hint">Put 0 if you want to sell today.</span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* STEP 5: REVIEW & COMPARE MARKETS */}
+                {step === 5 && (
+                  <div>
+                    <h1 className="wizard-step-title flex items-center gap-2">
+                      <Scale size={28} className="text-emerald" /> Ready to compare markets
+                    </h1>
+                    <p className="wizard-step-desc">
+                      Check your details below. Tap &ldquo;Edit&rdquo; on any line to change it, or tap <strong>Compare Markets</strong> to see your best option.
+                    </p>
+
+                    <div className="review-grid">
+                      <div className="review-item">
+                        <div>
+                          <div className="text-xs text-light font-semibold">Crop</div>
+                          <div className="font-bold text-forest" style={{ fontSize: 'var(--text-lg)' }}>
+                            {selectedCrop.name}
+                          </div>
+                        </div>
+                        <button type="button" className="btn btn-subtle btn-sm" onClick={() => jumpToStep(1)}>
+                          <Edit3 size={15} /> Edit
+                        </button>
+                      </div>
+
+                      <div className="review-item">
+                        <div>
+                          <div className="text-xs text-light font-semibold">Quantity</div>
+                          <div className="font-bold text-forest" style={{ fontSize: 'var(--text-lg)' }}>
+                            {formatQuantity(form.quantity, form.unit)}
+                          </div>
+                        </div>
+                        <button type="button" className="btn btn-subtle btn-sm" onClick={() => jumpToStep(2)}>
+                          <Edit3 size={15} /> Edit
+                        </button>
+                      </div>
+
+                      <div className="review-item">
+                        <div>
+                          <div className="text-xs text-light font-semibold">Location</div>
+                          <div className="font-bold text-forest" style={{ fontSize: 'var(--text-lg)' }}>
+                            {form.location}
+                          </div>
+                        </div>
+                        <button type="button" className="btn btn-subtle btn-sm" onClick={() => jumpToStep(3)}>
+                          <Edit3 size={15} /> Edit
+                        </button>
+                      </div>
+
+                      <div className="review-item">
+                        <div>
+                          <div className="text-xs text-light font-semibold">Selling Details</div>
+                          <div className="font-semibold text-charcoal">
+                            {selectedGrade?.label} • {selectedStorage?.label}
+                          </div>
+                          <div className="text-sm text-muted">
+                            Harvested: {formatDateReadable(form.harvestDate)} • Can wait up to {form.maxWaitDays} days
+                          </div>
+                        </div>
+                        <button type="button" className="btn btn-subtle btn-sm" onClick={() => jumpToStep(4)}>
+                          <Edit3 size={15} /> Edit
+                        </button>
+                      </div>
+                    </div>
+
+                    {previewResult && (
+                      <div
+                        className="mt-6"
+                        style={{
+                          backgroundColor: 'var(--color-sage-soft)',
+                          border: '1.5px solid var(--color-emerald)',
+                          borderRadius: 'var(--radius-lg)',
+                          padding: 'var(--space-5)',
+                        }}
                       >
-                        <option value="quintals">Quintals</option>
-                        <option value="kg">Kilograms</option>
-                      </select>
-                    </div>
-                    {errors.quantity ? (
-                      <span className="form-error">
-                        <AlertCircle size={13} /> {errors.quantity}
-                      </span>
-                    ) : (
-                      <span className="form-hint">
-                        1 quintal = 100 kg. Current load: {toQuintals(form.quantity, form.unit).toFixed(1)} quintals.
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Quality Grade */}
-                  <div className="form-group form-group-full">
-                    <span className="form-label">
-                      Crop Quality or Grade <span className="req">*</span>
-                    </span>
-                    <div className="radio-cards" role="radiogroup" aria-label="Crop quality grade">
-                      {QUALITY_GRADES.map((grade) => {
-                        const selected = form.qualityGrade === grade.id;
-                        return (
-                          <button
-                            key={grade.id}
-                            type="button"
-                            role="radio"
-                            aria-checked={selected}
-                            className={`radio-card${selected ? ' selected' : ''}`}
-                            onClick={() => updateField('qualityGrade', grade.id)}
-                          >
-                            <div className="radio-card-title">{grade.label}</div>
-                            <div className="radio-card-desc">{grade.description}</div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                    {errors.qualityGrade && (
-                      <span className="form-error">
-                        <AlertCircle size={13} /> {errors.qualityGrade}
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Harvest Date */}
-                  <div className="form-group">
-                    <label htmlFor="harvestDate" className="form-label">
-                      Harvest Date <span className="req">*</span>
-                    </label>
-                    <input
-                      id="harvestDate"
-                      type="date"
-                      className={`form-control${errors.harvestDate ? ' error' : ''}`}
-                      value={form.harvestDate}
-                      onChange={(e) => updateField('harvestDate', e.target.value)}
-                    />
-                    {errors.harvestDate ? (
-                      <span className="form-error">
-                        <AlertCircle size={13} /> {errors.harvestDate}
-                      </span>
-                    ) : (
-                      <span className="form-hint">Helps judge freshness and safe waiting time.</span>
-                    )}
-                  </div>
-
-                  {/* Maximum Days to Wait */}
-                  <div className="form-group">
-                    <label htmlFor="maxWaitDays" className="form-label">
-                      Maximum Days You Can Wait <span className="req">*</span>
-                    </label>
-                    <input
-                      id="maxWaitDays"
-                      type="number"
-                      min="0"
-                      max="90"
-                      className={`form-control${errors.maxWaitDays ? ' error' : ''}`}
-                      value={form.maxWaitDays}
-                      onChange={(e) => updateField('maxWaitDays', e.target.value)}
-                    />
-                    {errors.maxWaitDays ? (
-                      <span className="form-error">
-                        <AlertCircle size={13} /> {errors.maxWaitDays}
-                      </span>
-                    ) : (
-                      <span className="form-hint">
-                        Enter 0 if you need to sell immediately, or up to 90 days.
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Storage Availability */}
-                  <div className="form-group form-group-full">
-                    <span className="form-label">
-                      Storage Availability <span className="req">*</span>
-                    </span>
-                    <div className="radio-cards" role="radiogroup" aria-label="Storage availability">
-                      {STORAGE_OPTIONS.map((opt) => {
-                        const selected = form.storageAvailability === opt.id;
-                        return (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            role="radio"
-                            aria-checked={selected}
-                            className={`radio-card${selected ? ' selected' : ''}`}
-                            onClick={() => updateField('storageAvailability', opt.id)}
-                          >
-                            <div className="radio-card-title">{opt.label}</div>
-                            <div className="radio-card-desc">{opt.description}</div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="divider" />
-
-                <div className="flex items-center justify-between gap-3 flex-wrap">
-                  <button type="button" className="btn btn-ghost" onClick={handleReset}>
-                    <RotateCcw size={16} /> Reset to Sample Values
-                  </button>
-                  <button type="submit" className="btn btn-primary btn-lg">
-                    Compare Markets Now
-                    <ArrowRight size={18} />
-                  </button>
-                </div>
-              </form>
-
-              {/* Live Preview Sidebar */}
-              <aside className="summary-sticky flex-col gap-4">
-                <div className="card card-sage">
-                  <div className="flex items-center justify-between mb-3">
-                    <h2 style={{ fontSize: 'var(--text-lg)' }}>Quick Estimate Preview</h2>
-                    <span className="badge badge-gold">Sample</span>
-                  </div>
-                  <div className="summary-row">
-                    <span className="text-muted">Crop</span>
-                    <span className="font-semibold text-charcoal">{selectedCrop.name}</span>
-                  </div>
-                  <div className="summary-row">
-                    <span className="text-muted">Quantity</span>
-                    <span className="font-semibold text-charcoal tabular-nums">
-                      {formatQuantity(form.quantity || 0, form.unit)}
-                    </span>
-                  </div>
-                  <div className="summary-row">
-                    <span className="text-muted">Grade</span>
-                    <span className="font-semibold text-charcoal">Grade {form.qualityGrade}</span>
-                  </div>
-                  <div className="summary-row">
-                    <span className="text-muted">Safe Shelf Life</span>
-                    <span className="font-semibold text-charcoal">
-                      ~{selectedCrop.shelfLifeDays[form.storageAvailability]} days
-                    </span>
-                  </div>
-                  {previewResult && (
-                    <div
-                      className="mt-4"
-                      style={{
-                        backgroundColor: 'var(--color-forest)',
-                        color: '#FFFFFF',
-                        padding: 'var(--space-4)',
-                        borderRadius: 'var(--radius-md)',
-                      }}
-                    >
-                      <div className="text-xs" style={{ color: 'rgba(255,255,255,0.78)' }}>
-                        Leading sample market (Sell Now)
+                        <div className="text-xs font-semibold text-forest">Quick preview (sample data)</div>
+                        <div className="flex items-center justify-between gap-3 flex-wrap mt-1">
+                          <div>
+                            <div className="font-bold text-charcoal" style={{ fontSize: 'var(--text-lg)' }}>
+                              Top market so far: {previewResult.name}
+                            </div>
+                            <div className="text-sm text-muted">
+                              After travel, loading, and market charges
+                            </div>
+                          </div>
+                          <div className="font-bold text-forest tabular-nums" style={{ fontSize: 'var(--text-2xl)' }}>
+                            {formatCurrency(previewResult.netProceeds)}
+                          </div>
+                        </div>
                       </div>
-                      <div className="font-semibold mt-1">{previewResult.name}</div>
-                      <div className="font-bold tabular-nums" style={{ fontSize: 'var(--text-2xl)', marginTop: 2 }}>
-                        {formatCurrency(previewResult.netProceeds)}
-                      </div>
-                      <div className="text-xs" style={{ color: 'rgba(255,255,255,0.78)' }}>
-                        Estimated net take-home after expenses
-                      </div>
-                    </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Navigation Buttons */}
+                <div className="wizard-actions">
+                  {step === 1 ? (
+                    <button type="button" className="btn btn-ghost" onClick={handleReset}>
+                      <RotateCcw size={17} /> Reset Sample
+                    </button>
+                  ) : (
+                    <button type="button" className="btn btn-outline btn-lg" onClick={goBack}>
+                      <ArrowLeft size={18} /> Back
+                    </button>
+                  )}
+
+                  {step < 5 ? (
+                    <button type="button" className="btn btn-primary btn-lg" onClick={goNext}>
+                      Next Step <ArrowRight size={18} />
+                    </button>
+                  ) : (
+                    <button type="button" className="btn btn-primary btn-lg" onClick={handleCompare}>
+                      Compare Markets <ArrowRight size={18} />
+                    </button>
                   )}
                 </div>
-
-                <div className="card">
-                  <h3 style={{ fontSize: 'var(--text-base)' }} className="mb-2">
-                    Crop Advice: {selectedCrop.name}
-                  </h3>
-                  <p className="text-sm mb-3">{selectedCrop.tip}</p>
-                  <div className="flex items-center gap-2 text-xs text-forest font-semibold">
-                    <CheckCircle2 size={14} className="text-emerald" />
-                    Future voice &amp; regional language input ready
-                  </div>
-                </div>
-              </aside>
-            </div>
-          )}
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </div>

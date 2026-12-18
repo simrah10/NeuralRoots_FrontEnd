@@ -9,6 +9,7 @@ import CropDetailsPage from './pages/CropDetailsPage';
 import MarketComparisonPage from './pages/MarketComparisonPage';
 import RecommendationPage from './pages/RecommendationPage';
 import SimulatorPage from './pages/SimulatorPage';
+import AssistantPage from './pages/AssistantPage';
 import { EmptyState } from './components/EmptyState';
 
 function NotFoundPage() {
@@ -45,6 +46,7 @@ export default function App() {
               <Route path="/crop-details" element={<CropDetailsPage />} />
               <Route path="/compare" element={<MarketComparisonPage />} />
               <Route path="/recommendation" element={<RecommendationPage />} />
+              <Route path="/assistant" element={<AssistantPage />} />
               <Route path="/simulator" element={<SimulatorPage />} />
               <Route path="*" element={<NotFoundPage />} />
             </Routes>

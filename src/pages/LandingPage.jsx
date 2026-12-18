@@ -3,14 +3,13 @@ import { Link } from 'react-router-dom';
 import {
   ArrowRight,
   CheckCircle2,
-  ClipboardList,
+  Sprout,
   Scale,
-  Clock,
-  Sliders,
-  ShieldCheck,
+  Award,
+  Sparkles,
   TrendingUp,
   Truck,
-  Sparkles,
+  ShieldCheck,
   Leaf,
 } from 'lucide-react';
 import heroImage from '../assets/hero-farmer.jpg';
@@ -21,34 +20,58 @@ import { DEFAULT_CROP_FORM } from '../data/tipsAndHistory';
 import { compareAllMarkets } from '../utils/calculations';
 import { formatCurrency } from '../utils/formatters';
 
+const MAIN_ACTIONS = [
+  {
+    to: '/crop-details',
+    icon: Sprout,
+    title: 'Sell My Crop',
+    description: 'Enter your crop, weight, and town step by step.',
+    primary: true,
+  },
+  {
+    to: '/compare',
+    icon: Scale,
+    title: 'Compare Markets',
+    description: 'See prices, travel costs, and money you take home.',
+  },
+  {
+    to: '/recommendation',
+    icon: Award,
+    title: 'My Recommendation',
+    description: 'Find the best market and whether to sell now or wait.',
+  },
+  {
+    to: '/assistant',
+    icon: Sparkles,
+    title: 'AI Assistant',
+    description: 'Ask simple questions about selling your crop.',
+  },
+];
+
 const HOW_IT_WORKS_STEPS = [
   {
     num: '1',
-    icon: ClipboardList,
-    title: 'Enter Crop Details',
-    description:
-      'Tell us your location, crop type, quantity, quality grade, harvest date, and storage availability.',
+    icon: Sprout,
+    title: 'Pick Your Crop',
+    description: 'Choose your crop, enter how much you have, and tell us your town.',
   },
   {
     num: '2',
     icon: Scale,
     title: 'Compare Nearby Markets',
-    description:
-      'See sample market prices side by side with transport, loading, mandi fees, and spoilage costs deducted.',
+    description: 'See sample prices alongside travel, loading, storage, and market costs.',
   },
   {
     num: '3',
-    icon: Clock,
-    title: 'Decide: Sell Now or Wait',
-    description:
-      'Review an easy-to-understand timing recommendation weighing estimated price trends against waiting risks.',
+    icon: Award,
+    title: 'Get Your Best Option',
+    description: 'Clearly see which market leaves the most money in your hand.',
   },
   {
     num: '4',
-    icon: Sliders,
-    title: 'Test What-If Scenarios',
-    description:
-      'Adjust price, transport, storage, or spoilage yourself to see how your take-home earnings change.',
+    icon: Sparkles,
+    title: 'Ask Questions Easily',
+    description: 'Get plain-English tips on selling today or waiting a few days.',
   },
 ];
 
@@ -91,19 +114,20 @@ export default function LandingPage() {
         <div className="container hero-grid">
           <div>
             <div className="hero-eyebrow">
-              <Leaf size={14} /> AI-Ready Agricultural Market Comparison Platform
+              <Leaf size={14} /> NeuralRoots — Your Simple Selling Guide
             </div>
             <h1 className="hero-title">
               Sell Smarter. <span>Earn Better.</span>
             </h1>
             <p className="hero-subtitle">
-              Make confident decisions about <strong>where</strong> and <strong>when</strong> to sell your harvest.
-              Compare nearby markets after transport, fees, storage, and spoilage—so you keep more of what you grow.
+              Find out <strong>where</strong> and <strong>when</strong> to sell your harvest.
+              We subtract travel, loading, storage, and market costs so you see the real money you take home.
             </p>
             <div className="hero-actions">
               <Link to="/crop-details" className="btn btn-primary btn-lg">
-                Start Selling Smart
-                <ArrowRight size={18} />
+                <Sprout size={20} />
+                Start Selling
+                <ArrowRight size={19} />
               </Link>
               <button
                 type="button"
@@ -112,7 +136,7 @@ export default function LandingPage() {
                   document.getElementById('how-it-works')?.scrollIntoView({ behavior: 'smooth' })
                 }
               >
-                Explore How It Works
+                How It Works
               </button>
             </div>
             <div className="hero-trust-row">
@@ -146,6 +170,45 @@ export default function LandingPage() {
                 <TrendingUp size={13} /> Best: {sampleBest.name}
               </div>
             </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Quick Access Menu — All Main Farmer Actions Directly From Home */}
+      <section className="section-sm" style={{ backgroundColor: 'var(--color-white)', borderBottom: '1px solid var(--color-border)' }}>
+        <div className="container">
+          <div className="mb-4">
+            <h2 style={{ fontSize: 'var(--text-2xl)' }}>What would you like to do today?</h2>
+            <p className="text-sm mt-1">Tap any large button below to begin.</p>
+          </div>
+          <div className="farmer-home-grid">
+            {MAIN_ACTIONS.map((action) => {
+              const Icon = action.icon;
+              return (
+                <Link
+                  key={action.to}
+                  to={action.to}
+                  className={`farmer-action-card${action.primary ? ' primary' : ''}`}
+                >
+                  <span className="farmer-action-icon">
+                    <Icon size={24} strokeWidth={2.2} />
+                  </span>
+                  <div>
+                    <h3 style={{ fontSize: 'var(--text-lg)' }}>{action.title}</h3>
+                    <p className="text-sm mt-1">{action.description}</p>
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
+          <div className="flex items-center gap-4 flex-wrap mt-4 text-sm text-muted">
+            <span>More options:</span>
+            <Link to="/dashboard" className="font-semibold text-forest" style={{ textDecoration: 'underline' }}>
+              Farmer Dashboard (Saved Checks &amp; Tips)
+            </Link>
+            <Link to="/simulator" className="font-semibold text-forest" style={{ textDecoration: 'underline' }}>
+              Try Different Prices (Calculator)
+            </Link>
           </div>
         </div>
       </section>
@@ -298,7 +361,7 @@ export default function LandingPage() {
             </p>
             <div className="flex items-center justify-center gap-3 flex-wrap">
               <Link to="/crop-details" className="btn btn-lg" style={{ backgroundColor: 'var(--color-gold)', color: 'var(--color-charcoal)' }}>
-                Start Selling Smart
+                Start Selling
                 <ArrowRight size={18} />
               </Link>
               <Link to="/dashboard" className="btn btn-lg" style={{ backgroundColor: 'rgba(255,255,255,0.14)', color: '#FFFFFF', borderColor: 'rgba(255,255,255,0.35)' }}>

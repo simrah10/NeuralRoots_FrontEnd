@@ -9,16 +9,18 @@
 
 html {
   scroll-behavior: smooth;
-  font-size: 16px;
+  font-size: 16.5px;
   -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
 }
 
 body {
   font-family: var(--font-body);
   background-color: var(--color-ivory);
   color: var(--color-charcoal);
-  line-height: 1.6;
+  line-height: 1.65;
   min-height: 100vh;
+  overflow-x: hidden;
 }
 
 h1, h2, h3, h4, h5, h6 {
@@ -204,5 +206,8 @@ button {
   }
   .container {
     padding: 0 var(--space-4);
+  }
+  .app-shell {
+    padding-bottom: 74px;
   }
 }

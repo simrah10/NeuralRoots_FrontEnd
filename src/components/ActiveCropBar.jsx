@@ -29,8 +29,8 @@ export default function ActiveCropBar() {
           Storage: <strong>{storageLabel.split(' ')[0]}</strong>
         </span>
       </div>
-      <Link to="/crop-details" className="btn btn-outline btn-sm">
-        <Edit3 size={14} /> Edit Details
+      <Link to="/crop-details" className="btn btn-outline">
+        <Edit3 size={16} /> Edit Crop Details
       </Link>
     </div>
   );

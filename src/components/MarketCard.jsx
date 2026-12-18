@@ -14,12 +14,12 @@ export default function MarketCard({ market, isBest, isRunnerUp }) {
           <div className="flex items-center gap-2 flex-wrap mb-2">
             {isBest && (
               <span className="badge badge-forest">
-                <Award size={13} /> Best Market
+                <Award size={13} /> Best Choice
               </span>
             )}
             {isRunnerUp && (
               <span className="badge badge-gold">
-                <Award size={13} /> Runner-Up
+                <Award size={13} /> 2nd Best
               </span>
             )}
             <span className="badge badge-neutral">{market.type}</span>
@@ -38,29 +38,29 @@ export default function MarketCard({ market, isBest, isRunnerUp }) {
         </div>
 
         <div className="text-right" style={{ minWidth: 130 }}>
-          <div className="text-xs text-light">Sample selling price</div>
+          <div className="text-xs text-light">Sample market price</div>
           <div className="font-bold text-forest tabular-nums" style={{ fontSize: 'var(--text-xl)' }}>
             {formatCurrency(market.pricePerQuintal)}
             <span className="text-xs text-light font-semibold"> / qtl</span>
           </div>
-          <div className="text-xs text-muted">≈ ₹{market.pricePerKg}/kg</div>
+          <div className="text-xs text-muted">≈ ₹{market.pricePerKg} per kg</div>
         </div>
       </div>
 
       <div className="market-net-box">
         <div>
           <div className="net-label flex items-center gap-1">
-            Estimated Net Proceeds (Take-Home)
-            <Tooltip text={TERM_EXPLANATIONS.netProceeds} label="Explain net proceeds" />
+            Money You Take Home (Est.)
+            <Tooltip text={TERM_EXPLANATIONS.netProceeds} label="Explain take-home earnings" />
           </div>
           <div className="net-amount tabular-nums">{formatCurrency(market.netProceeds)}</div>
         </div>
         <div className="text-right">
           <div className="net-sub tabular-nums">
-            {formatCurrency(market.netPerQuintal)} / quintal net
+            {formatCurrency(market.netPerQuintal)} per quintal left
           </div>
           <div className="net-label">
-            Total deductions: {formatCurrency(market.totalExpenses)} ({market.expenseRatioPct}%)
+            Total costs: {formatCurrency(market.totalExpenses)} ({market.expenseRatioPct}%)
           </div>
         </div>
       </div>
@@ -68,7 +68,7 @@ export default function MarketCard({ market, isBest, isRunnerUp }) {
       <div className="expense-grid">
         <div className="expense-item">
           <span className="expense-item-label">
-            Gross sale value
+            Total sale value
             <Tooltip text={TERM_EXPLANATIONS.grossRevenue} />
           </span>
           <span className="expense-item-val tabular-nums text-emerald">
@@ -77,7 +77,7 @@ export default function MarketCard({ market, isBest, isRunnerUp }) {
         </div>
         <div className="expense-item">
           <span className="expense-item-label">
-            Transport cost
+            Travel cost
             <Tooltip text={TERM_EXPLANATIONS.transportCost} />
           </span>
           <span className="expense-item-val tabular-nums">
@@ -95,7 +95,7 @@ export default function MarketCard({ market, isBest, isRunnerUp }) {
         </div>
         <div className="expense-item">
           <span className="expense-item-label">
-            Market fees ({(market.marketFeeRate * 100).toFixed(1)}%)
+            Market charges ({(market.marketFeeRate * 100).toFixed(1)}%)
             <Tooltip text={TERM_EXPLANATIONS.marketFees} />
           </span>
           <span className="expense-item-val tabular-nums">
@@ -104,7 +104,7 @@ export default function MarketCard({ market, isBest, isRunnerUp }) {
         </div>
         <div className="expense-item">
           <span className="expense-item-label">
-            Storage cost ({market.waitDays}d)
+            Storage cost ({market.waitDays} days)
             <Tooltip text={TERM_EXPLANATIONS.storageCost} />
           </span>
           <span className="expense-item-val tabular-nums">
@@ -113,7 +113,7 @@ export default function MarketCard({ market, isBest, isRunnerUp }) {
         </div>
         <div className="expense-item">
           <span className="expense-item-label">
-            Spoilage est. ({market.spoilagePct}%)
+            Possible crop loss ({market.spoilagePct}%)
             <Tooltip text={TERM_EXPLANATIONS.spoilageLoss} />
           </span>
           <span className="expense-item-val tabular-nums">
@@ -134,10 +134,10 @@ export default function MarketCard({ market, isBest, isRunnerUp }) {
 
         <Link
           to={isBest ? '/recommendation' : '/simulator'}
-          className={`btn btn-sm ${isBest ? 'btn-primary' : 'btn-subtle'}`}
+          className={`btn ${isBest ? 'btn-primary' : 'btn-subtle'}`}
         >
-          {isBest ? 'View Recommendation' : 'Test in Simulator'}
-          <ArrowRight size={14} />
+          {isBest ? 'See My Recommendation' : 'Try Different Prices'}
+          <ArrowRight size={16} />
         </Link>
       </div>
     </article>

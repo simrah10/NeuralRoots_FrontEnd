@@ -56,17 +56,20 @@ export default function RecommendationPage() {
 
           <div className="page-header">
             <div>
-              <h1>Your Selling Recommendation</h1>
+              <h1>My Best Selling Option</h1>
               <p>
-                Personalized analysis for <strong>{activeCrop.name}</strong> ({formatQuantity(cropInput.quantity, cropInput.unit)}, Grade {cropInput.qualityGrade}) based on sample market data and expense estimates.
+                Simple recommendation for your <strong>{activeCrop.name}</strong> ({formatQuantity(cropInput.quantity, cropInput.unit)}, Grade {cropInput.qualityGrade}) based on sample market prices.
               </p>
             </div>
             <div className="flex items-center gap-2 flex-wrap">
-              <Link to="/compare" className="btn btn-outline btn-sm">
-                <ArrowLeft size={15} /> Back to Comparison
+              <Link to="/compare" className="btn btn-outline">
+                <ArrowLeft size={16} /> Compare Markets
               </Link>
-              <Link to="/simulator" className="btn btn-primary btn-sm">
-                <Sliders size={15} /> Open What-If Simulator
+              <Link to="/assistant" className="btn btn-subtle">
+                Ask AI Assistant
+              </Link>
+              <Link to="/simulator" className="btn btn-primary">
+                <Sliders size={16} /> Try Different Prices
               </Link>
             </div>
           </div>
@@ -92,7 +95,7 @@ export default function RecommendationPage() {
 
                 <div className="mt-6">
                   <div className="rec-stat-label flex items-center gap-1">
-                    Estimated Net Proceeds (Sell Now)
+                    Money You Take Home (Sell Now)
                     <Tooltip text={TERM_EXPLANATIONS.netProceeds} />
                   </div>
                   <div className="rec-big-number tabular-nums">
@@ -108,15 +111,15 @@ export default function RecommendationPage() {
 
               <div className="rec-stats-strip">
                 <div>
-                  <div className="rec-stat-label">Sample Selling Price</div>
+                  <div className="rec-stat-label">Sample Price</div>
                   <div className="rec-stat-value tabular-nums">{formatCurrency(bestMarket.pricePerQuintal)}/qtl</div>
                 </div>
                 <div>
-                  <div className="rec-stat-label">Total Deductions</div>
+                  <div className="rec-stat-label">Total Costs</div>
                   <div className="rec-stat-value tabular-nums">-{formatCurrency(bestMarket.totalExpenses)}</div>
                 </div>
                 <div>
-                  <div className="rec-stat-label">Net per Quintal</div>
+                  <div className="rec-stat-label">Left per Quintal</div>
                   <div className="rec-stat-value tabular-nums">{formatCurrency(bestMarket.netPerQuintal)}/qtl</div>
                 </div>
               </div>

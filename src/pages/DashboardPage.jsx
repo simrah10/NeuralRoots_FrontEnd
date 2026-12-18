@@ -54,14 +54,14 @@ export default function DashboardPage() {
                 style={{ backgroundColor: 'var(--color-gold)', color: 'var(--color-charcoal)' }}
               >
                 <PlusCircle size={18} />
-                Start New Comparison
+                Sell My Crop
               </Link>
               <Link
-                to="/compare"
+                to="/assistant"
                 className="btn btn-lg"
                 style={{ backgroundColor: 'rgba(255,255,255,0.14)', color: '#FFFFFF', borderColor: 'rgba(255,255,255,0.3)' }}
               >
-                Compare Markets
+                AI Assistant
               </Link>
             </div>
           </section>

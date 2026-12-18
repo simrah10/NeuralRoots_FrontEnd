@@ -2,15 +2,15 @@ import { Link } from 'react-router-dom';
 import { Check } from 'lucide-react';
 
 const STEPS = [
-  { num: 1, label: 'Crop Details', to: '/crop-details' },
+  { num: 1, label: 'Sell My Crop', to: '/crop-details' },
   { num: 2, label: 'Compare Markets', to: '/compare' },
-  { num: 3, label: 'Recommendation', to: '/recommendation' },
-  { num: 4, label: 'What-If Simulator', to: '/simulator' },
+  { num: 3, label: 'My Recommendation', to: '/recommendation' },
+  { num: 4, label: 'AI Assistant', to: '/assistant' },
 ];
 
 export default function JourneySteps({ activeStep = 1 }) {
   return (
-    <div className="journey-steps" role="navigation" aria-label="Selling decision steps">
+    <div className="journey-steps" role="navigation" aria-label="Selling steps">
       {STEPS.map((step, index) => {
         const isCompleted = step.num < activeStep;
         const isActive = step.num === activeStep;

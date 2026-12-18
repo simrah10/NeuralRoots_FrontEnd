@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, LayoutGrid, Table as TableIcon, Award, ArrowUpDown } from 'lucide-react';
+import { ArrowRight, LayoutGrid, Table as TableIcon, Award } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { MARKET_TYPES } from '../data/marketsData';
 import { compareAllMarkets } from '../utils/calculations';
@@ -52,68 +52,64 @@ export default function MarketComparisonPage() {
 
           <div className="page-header">
             <div>
-              <h1>Compare Nearby Markets for {activeCrop.name}</h1>
+              <h1>Compare Markets for {activeCrop.name}</h1>
               <p>
-                Every market below shows its sample selling price, total selling expenses, and estimated take-home proceeds. Ranked automatically to highlight your best option.
+                See each market&rsquo;s price, travel and storage costs, and the <strong>money you take home</strong>. The best option is shown first.
               </p>
             </div>
-            <Link to="/recommendation" className="btn btn-primary">
-              View Full Recommendation
-              <ArrowRight size={16} />
+            <Link to="/recommendation" className="btn btn-primary btn-lg">
+              My Recommendation
+              <ArrowRight size={18} />
             </Link>
           </div>
 
           <ActiveCropBar />
 
-          {/* Controls Bar: Filter + Sort + Wait Preview + View Toggle */}
+          {/* Simple Controls Bar */}
           <div className="controls-bar">
-            <div className="filter-pills" role="group" aria-label="Filter markets by type">
-              {MARKET_TYPES.map((type) => (
+            <div>
+              <div className="text-xs font-semibold text-muted mb-2">Show markets by:</div>
+              <div className="sort-buttons" role="group" aria-label="Sort markets">
                 <button
-                  key={type}
                   type="button"
-                  className={`filter-pill${selectedType === type ? ' active' : ''}`}
-                  onClick={() => setSelectedType(type)}
+                  className={`sort-btn${sortBy === 'netProceeds' ? ' active' : ''}`}
+                  onClick={() => setSortBy('netProceeds')}
                 >
-                  {type}
+                  <Award size={15} /> Most Earnings
                 </button>
-              ))}
+                <button
+                  type="button"
+                  className={`sort-btn${sortBy === 'distanceKm' ? ' active' : ''}`}
+                  onClick={() => setSortBy('distanceKm')}
+                >
+                  Nearest First
+                </button>
+                <button
+                  type="button"
+                  className={`sort-btn${sortBy === 'pricePerQuintal' ? ' active' : ''}`}
+                  onClick={() => setSortBy('pricePerQuintal')}
+                >
+                  Highest Price
+                </button>
+              </div>
             </div>
 
             <div className="flex items-center gap-3 flex-wrap">
               <div className="flex items-center gap-2">
-                <ArrowUpDown size={15} className="text-forest" />
-                <label htmlFor="sort-markets" className="text-xs font-semibold text-muted">
-                  Sort by:
-                </label>
-                <select
-                  id="sort-markets"
-                  className="form-control"
-                  style={{ width: 'auto', minHeight: 38, padding: '0.35rem 0.7rem', fontSize: 'var(--text-sm)' }}
-                  value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value)}
-                >
-                  <option value="netProceeds">Estimated Net Proceeds (High → Low)</option>
-                  <option value="pricePerQuintal">Sample Selling Price (High → Low)</option>
-                  <option value="distanceKm">Distance (Nearest First)</option>
-                </select>
-              </div>
-
-              <div className="flex items-center gap-2">
                 <label htmlFor="wait-days-preview" className="text-xs font-semibold text-muted">
-                  Holding days:
+                  Storage days:
                 </label>
                 <select
                   id="wait-days-preview"
                   className="form-control"
-                  style={{ width: 'auto', minHeight: 38, padding: '0.35rem 0.7rem', fontSize: 'var(--text-sm)' }}
+                  style={{ width: 'auto', minHeight: 42, padding: '0.35rem 0.7rem', fontSize: 'var(--text-sm)' }}
                   value={previewWaitDays}
                   onChange={(e) => setPreviewWaitDays(Number(e.target.value))}
                 >
-                  <option value={0}>0 days (Sell Now)</option>
-                  <option value={3}>3 days storage</option>
-                  <option value={7}>7 days storage</option>
-                  <option value={14}>14 days storage</option>
+                  <option value={0}>Sell today (0 days)</option>
+                  <option value={3}>Wait 3 days</option>
+                  <option value={7}>Wait 7 days</option>
+                  <option value={14}>Wait 14 days</option>
                 </select>
               </div>
 
@@ -138,6 +134,19 @@ export default function MarketComparisonPage() {
                 </button>
               </div>
             </div>
+          </div>
+
+          <div className="filter-pills mb-5" role="group" aria-label="Filter markets by type">
+            {MARKET_TYPES.map((type) => (
+              <button
+                key={type}
+                type="button"
+                className={`filter-pill${selectedType === type ? ' active' : ''}`}
+                onClick={() => setSelectedType(type)}
+              >
+                {type}
+              </button>
+            ))}
           </div>
 
           {previewWaitDays > 0 && (
