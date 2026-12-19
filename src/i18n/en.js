@@ -751,7 +751,11 @@ export default {
   advisor: {
     aria: 'Google Gemini AI Advisor',
     title: 'Farmer-Friendly AI Advisor',
-    liveSub: 'Live analysis powered by Google Gemini via Flask backend',
+    langLabel: 'Language:',
+    langAria: 'Select AI Advisor language',
+    retryBtn: 'Retry Analysis',
+    errorFallback: 'Unable to load Google Gemini AI advice right now. Your crop details are safe—please try again.',
+    liveSub: 'Simple, live guidance powered by Google Gemini',
     demoSub: 'Prepared for Google Gemini API integration via Python Flask backend',
     loadingBadge: 'Analyzing with Gemini...',
     liveBadge: 'Live Google Gemini Analysis',

@@ -751,7 +751,11 @@ export default {
   advisor: {
     aria: 'Google Gemini AI सलाहकार',
     title: 'किसान-हितैषी AI सलाहकार',
-    liveSub: 'Flask बैकएंड के माध्यम से Google Gemini की लाइव जानकारी',
+    langLabel: 'भाषा:',
+    langAria: 'AI सलाहकार की भाषा चुनें',
+    retryBtn: 'दोबारा कोशिश करें',
+    errorFallback: 'अभी Google Gemini AI सलाह लोड नहीं हो सकी। आपकी फसल की जानकारी सुरक्षित है—कृपया दोबारा कोशिश करें।',
+    liveSub: 'Google Gemini द्वारा सरल भाषा में लाइव सलाह',
     demoSub: 'Python Flask बैकएंड व Google Gemini एकीकरण के लिए तैयार',
     loadingBadge: 'Gemini विश्लेषण कर रहा है...',
     liveBadge: 'लाइव Google Gemini विश्लेषण',

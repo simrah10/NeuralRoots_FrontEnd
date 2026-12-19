@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { Sparkles, Info, Loader2, RefreshCw, AlertCircle } from 'lucide-react';
+import { Sparkles, Info, Loader2, RefreshCw, AlertCircle, Globe } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useI18n } from '../context/I18nContext';
 import { api } from '../services/api';
@@ -14,11 +14,12 @@ import ListenButton from './ListenButton';
  * and verified calculated market facts (never fabricates fake AI responses).
  */
 export default function GeminiAdvisorCard({ crop, bestMarket, runnerUpMarket, decision, quantityQuintals }) {
-  const { cropInput, language, backendOnline, geminiConfigured, retryBackendSync } = useApp();
-  const { t } = useI18n();
+  const { cropInput, backendOnline, geminiConfigured, retryBackendSync } = useApp();
+  const { t, language, setLanguage, languages } = useI18n();
   const [aiAnalysis, setAiAnalysis] = useState(null);
   const [loadingAi, setLoadingAi] = useState(false);
   const [aiError, setAiError] = useState(null);
+  const [retryTick, setRetryTick] = useState(0);
 
   useEffect(() => {
     if (!backendOnline || !geminiConfigured || !cropInput?.cropId) {
@@ -40,7 +41,7 @@ export default function GeminiAdvisorCard({ crop, bestMarket, runnerUpMarket, de
       .catch((err) => {
         if (!cancelled) {
           setAiAnalysis(null);
-          setAiError(err?.message || 'Unable to reach Gemini AI service.');
+          setAiError(err?.message || t('advisor.errorFallback'));
         }
       })
       .finally(() => {
@@ -50,7 +51,7 @@ export default function GeminiAdvisorCard({ crop, bestMarket, runnerUpMarket, de
     return () => {
       cancelled = true;
     };
-  }, [backendOnline, geminiConfigured, cropInput, language]);
+  }, [backendOnline, geminiConfigured, cropInput, language, retryTick, t]);
 
   if (!crop || !bestMarket || !decision) return null;
 
@@ -64,7 +65,15 @@ export default function GeminiAdvisorCard({ crop, bestMarket, runnerUpMarket, de
     String(bestMarket.priceType || '').toLowerCase() !== 'demo';
 
   const speakSummary = isLiveAi
-    ? `${aiAnalysis.summary || ''} ${aiAnalysis.recommendationReason || ''}`.trim()
+    ? [
+        aiAnalysis.summary,
+        aiAnalysis.recommendationReason,
+        aiAnalysis.expenseInsight,
+        aiAnalysis.sellingConsiderations,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .trim()
     : `${t('integration.geminiNotConfiguredTitle')}. ${t('integration.geminiNotConfiguredDesc')}`;
 
   return (
@@ -94,6 +103,26 @@ export default function GeminiAdvisorCard({ crop, bestMarket, runnerUpMarket, de
           </div>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
+          <label
+            htmlFor="advisor-lang-select"
+            className="text-xs font-semibold text-muted flex items-center gap-1"
+          >
+            <Globe size={13} /> {t('advisor.langLabel')}
+          </label>
+          <select
+            id="advisor-lang-select"
+            className="form-control"
+            style={{ width: 'auto', minHeight: 34, padding: '0.2rem 0.55rem', fontSize: 'var(--text-xs)' }}
+            value={language}
+            onChange={(e) => setLanguage(e.target.value)}
+            aria-label={t('advisor.langAria')}
+          >
+            {languages.map((l) => (
+              <option key={l.code} value={l.code}>
+                {l.native}
+              </option>
+            ))}
+          </select>
           <ListenButton id="advisor-summary" text={speakSummary} />
           <span className={`badge ${isLiveAi ? 'badge-emerald' : 'badge-gold'}`}>
             <Info size={12} />{' '}
@@ -179,9 +208,20 @@ export default function GeminiAdvisorCard({ crop, bestMarket, runnerUpMarket, de
             </div>
 
             <div className="flex items-center gap-2 flex-wrap">
-              <button type="button" className="btn btn-sm btn-outline" onClick={retryBackendSync}>
-                <RefreshCw size={14} /> {t('integration.geminiCheckStatus')}
-              </button>
+              {aiError ? (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline"
+                  onClick={() => setRetryTick((n) => n + 1)}
+                  disabled={loadingAi}
+                >
+                  <RefreshCw size={14} /> {t('advisor.retryBtn')}
+                </button>
+              ) : (
+                <button type="button" className="btn btn-sm btn-outline" onClick={retryBackendSync}>
+                  <RefreshCw size={14} /> {t('integration.geminiCheckStatus')}
+                </button>
+              )}
               <Link to="/crop-details" className="btn btn-sm btn-subtle">
                 {t('integration.geminiOpenManual')}
               </Link>
