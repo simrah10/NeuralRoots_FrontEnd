@@ -20,10 +20,9 @@ export default function SampleDataBanner({ compact = false }) {
     headline = t('integration.bannerActual');
     body = t('integration.bannerActualCompact', { date: latestDate || 'AGMARKNET CSV' });
   } else if (backendOnline) {
+    if (compact) return null;
     headline = t('integration.bannerDemoFallback');
-    body = compact
-      ? t('integration.bannerDemoFallbackCompact')
-      : t('banner.full');
+    body = t('banner.full');
   }
 
   return (
