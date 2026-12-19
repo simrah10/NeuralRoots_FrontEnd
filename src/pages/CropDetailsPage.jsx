@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
@@ -12,6 +12,8 @@ import {
   Edit3,
   Package,
   Calendar,
+  Sparkles,
+  ClipboardList,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { CROPS, QUALITY_GRADES, STORAGE_OPTIONS, SAMPLE_LOCATIONS, getCropById } from '../data/cropsData';
@@ -21,7 +23,45 @@ import { compareAllMarkets, toQuintals } from '../utils/calculations';
 import { formatCurrency, formatQuantity, formatDateReadable } from '../utils/formatters';
 import SampleDataBanner from '../components/SampleDataBanner';
 import VoiceInputStub from '../components/VoiceInputStub';
+import CropSessionAssistant from '../components/CropSessionAssistant';
 import { LoadingState } from '../components/EmptyState';
+
+const EMPTY_AI_FORM = {
+  cropId: '',
+  cropName: '',
+  quantity: '',
+  unit: '',
+  state: '',
+  district: '',
+  market: '',
+  location: '',
+  harvestStatus: '',
+  harvestDate: '',
+  sellTimeline: '',
+  maxWaitDays: '',
+  storageAvailability: '',
+  variety: '',
+  gradeLabel: '',
+  qualityGrade: '',
+};
+
+const AI_SYNC_KEYS = [
+  'cropId',
+  'cropName',
+  'quantity',
+  'unit',
+  'state',
+  'district',
+  'market',
+  'harvestStatus',
+  'harvestDate',
+  'sellTimeline',
+  'maxWaitDays',
+  'storageAvailability',
+  'variety',
+  'gradeLabel',
+  'qualityGrade',
+];
 
 const STEP_TITLES = [
   'Select your crop',
@@ -32,14 +72,51 @@ const STEP_TITLES = [
 ];
 
 export default function CropDetailsPage() {
-  const { cropInput, setCropInput, submitCropComparison } = useApp();
+  const {
+    cropInput,
+    setCropInput,
+    crops,
+    language,
+    setLanguage,
+    submitCropComparison,
+    applyConfirmedSessionComparison,
+  } = useApp();
+  const [entryMode, setEntryMode] = useState('manual'); // manual | assistant
   const [form, setForm] = useState(cropInput);
+  const [aiForm, setAiForm] = useState(EMPTY_AI_FORM);
+  const [manualEditedFields, setManualEditedFields] = useState(() => new Set());
+  const [manualSwitchNotice, setManualSwitchNotice] = useState(null);
   const [step, setStep] = useState(1);
   const [errors, setErrors] = useState({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const navigate = useNavigate();
 
-  const selectedCrop = useMemo(() => getCropById(form.cropId), [form.cropId]);
+  const manualEditedRef = useRef(manualEditedFields);
+  manualEditedRef.current = manualEditedFields;
+
+  const availableCrops = useMemo(() => {
+    const base = Array.isArray(crops) && crops.length > 0 ? crops : CROPS;
+    if (form.cropId && !base.some((c) => c.id === form.cropId)) {
+      return [
+        {
+          id: form.cropId,
+          name: form.cropName || form.cropId,
+          category: 'Mandi Crop',
+          referencePricePerQuintal: null,
+          shelfLifeDays: null,
+          tip: 'Compare net earnings across nearby mandis for your crop.',
+        },
+        ...base,
+      ];
+    }
+    return base;
+  }, [crops, form.cropId, form.cropName]);
+
+  const selectedCrop = useMemo(() => {
+    const found = availableCrops.find((c) => c.id === form.cropId);
+    if (found) return found;
+    return getCropById(form.cropId);
+  }, [availableCrops, form.cropId]);
   const selectedStorage = STORAGE_OPTIONS.find((s) => s.id === form.storageAvailability);
   const selectedGrade = QUALITY_GRADES.find((g) => g.id === form.qualityGrade);
 
@@ -49,7 +126,17 @@ export default function CropDetailsPage() {
     return compareAllMarkets(form, 0)[0] || null;
   }, [form]);
 
+  const markManualEdit = useCallback((fieldKey) => {
+    setManualEditedFields((prev) => {
+      if (prev.has(fieldKey)) return prev;
+      const next = new Set(prev);
+      next.add(fieldKey);
+      return next;
+    });
+  }, []);
+
   function updateField(name, value) {
+    markManualEdit(name);
     setForm((prev) => {
       const next = { ...prev, [name]: value };
       // Save draft in context immediately so navigating away or back never loses data
@@ -63,6 +150,149 @@ export default function CropDetailsPage() {
         return copy;
       });
     }
+  }
+
+  const handleSessionFieldsSync = useCallback(
+    (incomingFields, fieldSources = {}, explicitCorrections = []) => {
+      if (!incomingFields || typeof incomingFields !== 'object') return;
+      const correctionsSet = new Set(explicitCorrections);
+
+      // Sync manual flag from backend fieldSources when restoring session
+      setManualEditedFields((prev) => {
+        const next = new Set(prev);
+        Object.entries(fieldSources).forEach(([k, src]) => {
+          if (src === 'manual' && !correctionsSet.has(k)) {
+            next.add(k);
+          } else if (src !== 'manual' && correctionsSet.has(k)) {
+            next.delete(k);
+          }
+        });
+        return next;
+      });
+
+      setAiForm((prev) => {
+        const next = { ...prev };
+        AI_SYNC_KEYS.forEach((key) => {
+          const val = incomingFields[key];
+          if (val === undefined || val === null || val === '') return;
+          // Never overwrite manually edited fields unless explicitly corrected by the farmer in chat
+          if (manualEditedRef.current.has(key) && !correctionsSet.has(key)) return;
+          next[key] = val;
+        });
+        const composedLoc = [next.market, next.district, next.state].filter(Boolean).join(', ');
+        if (composedLoc && (!manualEditedRef.current.has('location') || correctionsSet.has('state') || correctionsSet.has('district') || correctionsSet.has('market'))) {
+          next.location = composedLoc;
+        }
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleAiManualFieldEdit = useCallback(
+    (key, value) => {
+      markManualEdit(key);
+      setAiForm((prev) => {
+        const next = { ...prev, [key]: value };
+        if (key === 'state' || key === 'district' || key === 'market') {
+          next.location = [next.market, next.district, next.state].filter(Boolean).join(', ');
+        }
+        return next;
+      });
+      // Mirror core manual edits straight into the shared Sell My Crop draft
+      const sharedKeys = [
+        'cropId',
+        'cropName',
+        'quantity',
+        'unit',
+        'qualityGrade',
+        'harvestDate',
+        'maxWaitDays',
+        'storageAvailability',
+        'state',
+        'district',
+        'market',
+        'variety',
+        'gradeLabel',
+      ];
+      if (sharedKeys.includes(key) && value !== '' && value !== null && value !== undefined) {
+        setForm((prev) => {
+          const next = { ...prev, [key]: value };
+          if (key === 'state' || key === 'district' || key === 'market') {
+            const loc = [next.market, next.district, next.state].filter(Boolean).join(', ');
+            if (loc) next.location = loc;
+          }
+          setCropInput(next);
+          return next;
+        });
+      }
+    },
+    [markManualEdit, setCropInput]
+  );
+
+  const initialManualData = useMemo(() => {
+    const out = {};
+    manualEditedFields.forEach((key) => {
+      if (!AI_SYNC_KEYS.includes(key)) return;
+      const val = form[key];
+      if (val !== '' && val !== null && val !== undefined) {
+        out[key] = key === 'quantity' || key === 'maxWaitDays' ? Number(val) : val;
+      }
+    });
+    return out;
+  }, [form, manualEditedFields]);
+
+  function handleSwitchToManual(noticeText = null) {
+    setForm((prev) => {
+      const merged = { ...prev };
+      let changed = false;
+      [
+        'cropId',
+        'cropName',
+        'quantity',
+        'unit',
+        'qualityGrade',
+        'harvestDate',
+        'maxWaitDays',
+        'storageAvailability',
+        'state',
+        'district',
+        'market',
+        'variety',
+        'gradeLabel',
+      ].forEach((k) => {
+        const val = aiForm[k];
+        if (val !== '' && val !== null && val !== undefined) {
+          merged[k] = val;
+          changed = true;
+        }
+      });
+      const loc = [aiForm.market, aiForm.district, aiForm.state].filter(Boolean).join(', ');
+      if (loc) {
+        merged.location = loc;
+        changed = true;
+      }
+      if (changed) {
+        setCropInput(merged);
+      }
+      return merged;
+    });
+    if (noticeText) {
+      setManualSwitchNotice(noticeText);
+    }
+    setEntryMode('manual');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function handleSelectAssistantMode() {
+    setManualSwitchNotice(null);
+    setEntryMode('assistant');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function handleAssistantConfirmed(result, nextCropInput) {
+    applyConfirmedSessionComparison(result, nextCropInput);
+    navigate('/compare');
   }
 
   function handleUnitSwitch(newUnit) {
@@ -119,6 +349,9 @@ export default function CropDetailsPage() {
   function handleReset() {
     setForm(DEFAULT_CROP_FORM);
     setCropInput(DEFAULT_CROP_FORM);
+    setAiForm(EMPTY_AI_FORM);
+    setManualEditedFields(new Set());
+    setManualSwitchNotice(null);
     setErrors({});
     setStep(1);
   }
@@ -154,8 +387,67 @@ export default function CropDetailsPage() {
       <div className="page-wrapper">
         <div className="container">
           <div className="wizard-shell">
-            {/* Simple Progress Indicator */}
-            <div className="wizard-progress-card" role="region" aria-label="Selling progress">
+            {/* Entry Mode Switch: Manual Form vs Gemini AI Assistant */}
+            <div className="mode-toggle-card" role="tablist" aria-label="Choose how to enter crop details">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={entryMode === 'manual'}
+                className={`mode-toggle-btn${entryMode === 'manual' ? ' active' : ''}`}
+                onClick={() => handleSwitchToManual()}
+              >
+                <ClipboardList size={18} />
+                <span>
+                  <strong>Manual Entry</strong>
+                  <small>Step-by-step form</small>
+                </span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={entryMode === 'assistant'}
+                className={`mode-toggle-btn${entryMode === 'assistant' ? ' active' : ''}`}
+                onClick={handleSelectAssistantMode}
+              >
+                <Sparkles size={18} />
+                <span>
+                  <strong>Gemini AI Assistant</strong>
+                  <small>Guided voice or text chat</small>
+                </span>
+              </button>
+            </div>
+
+            {manualSwitchNotice && entryMode === 'manual' && (
+              <div className="field-help-box mb-4 flex items-center justify-between gap-3 flex-wrap" role="status">
+                <span>{manualSwitchNotice}</span>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  style={{ minHeight: 30, padding: '0 8px' }}
+                  onClick={() => setManualSwitchNotice(null)}
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
+
+            {entryMode === 'assistant' ? (
+              <CropSessionAssistant
+                crops={availableCrops}
+                form={aiForm}
+                language={language}
+                onLanguageChange={setLanguage}
+                initialManualData={initialManualData}
+                manualEditedFields={manualEditedFields}
+                onSessionFieldsSync={handleSessionFieldsSync}
+                onManualFieldEdit={handleAiManualFieldEdit}
+                onSwitchToManual={handleSwitchToManual}
+                onConfirmed={handleAssistantConfirmed}
+              />
+            ) : (
+              <>
+                {/* Simple Progress Indicator */}
+                <div className="wizard-progress-card" role="region" aria-label="Selling progress">
               <div className="flex items-center justify-between gap-3 flex-wrap">
                 <div>
                   <span className="badge badge-forest">Step {step} of 6</span>
@@ -193,7 +485,7 @@ export default function CropDetailsPage() {
                     </p>
 
                     <div className="crop-pick-grid" role="radiogroup" aria-label="Select crop">
-                      {CROPS.map((crop) => {
+                      {availableCrops.map((crop) => {
                         const selected = form.cropId === crop.id;
                         return (
                           <button
@@ -211,9 +503,15 @@ export default function CropDetailsPage() {
                               {selected && <CheckCircle2 size={20} className="text-forest" />}
                             </div>
                             <span className="text-xs text-muted">{crop.category}</span>
-                            <span className="text-sm font-semibold text-charcoal tabular-nums">
-                              Sample: {formatCurrency(crop.referencePricePerQuintal)} / qtl
-                            </span>
+                            {crop.referencePricePerQuintal != null ? (
+                              <span className="text-sm font-semibold text-charcoal tabular-nums">
+                                Sample: {formatCurrency(crop.referencePricePerQuintal)} / qtl
+                              </span>
+                            ) : (
+                              <span className="text-sm font-semibold text-charcoal">
+                                Mandi dataset crop
+                              </span>
+                            )}
                           </button>
                         );
                       })}
@@ -415,9 +713,11 @@ export default function CropDetailsPage() {
                             );
                           })}
                         </div>
-                        <span className="form-hint">
-                          With your storage, {selectedCrop.name} stays safe for roughly {selectedCrop.shelfLifeDays[form.storageAvailability]} days.
-                        </span>
+                        {selectedCrop.shelfLifeDays?.[form.storageAvailability] != null && (
+                          <span className="form-hint">
+                            With your storage, {selectedCrop.name} stays safe for roughly {selectedCrop.shelfLifeDays[form.storageAvailability]} days.
+                          </span>
+                        )}
                       </div>
 
                       {/* Harvest Date + Max Wait Days */}
@@ -583,6 +883,8 @@ export default function CropDetailsPage() {
                   )}
                 </div>
               </div>
+            )}
+              </>
             )}
           </div>
         </div>

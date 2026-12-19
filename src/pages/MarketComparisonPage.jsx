@@ -13,7 +13,7 @@ import MarketCard from '../components/MarketCard';
 import { EmptyState } from '../components/EmptyState';
 
 export default function MarketComparisonPage() {
-  const { cropInput, activeCrop, backendOnline } = useApp();
+  const { cropInput, activeCrop, backendOnline, confirmedComparison } = useApp();
   const [sortBy, setSortBy] = useState('netProceeds'); // netProceeds | pricePerQuintal | distanceKm
   const [selectedType, setSelectedType] = useState('All');
   const [viewMode, setViewMode] = useState('cards'); // cards | table
@@ -21,6 +21,10 @@ export default function MarketComparisonPage() {
   const [apiMarkets, setApiMarkets] = useState(null);
 
   useEffect(() => {
+    if (previewWaitDays === 0 && confirmedComparison?.markets?.length > 0) {
+      setApiMarkets(confirmedComparison.markets);
+      return;
+    }
     if (!backendOnline) {
       setApiMarkets(null);
       return;
@@ -39,7 +43,7 @@ export default function MarketComparisonPage() {
     return () => {
       cancelled = true;
     };
-  }, [backendOnline, cropInput, previewWaitDays]);
+  }, [backendOnline, confirmedComparison, cropInput, previewWaitDays]);
 
   const calculatedMarkets = useMemo(
     () => apiMarkets || compareAllMarkets(cropInput, previewWaitDays),

@@ -30,6 +30,7 @@ export function AppProvider({ children }) {
   const [crops, setCrops] = useState(CROPS);
   const [backendOnline, setBackendOnline] = useState(false);
   const [geminiConfigured, setGeminiConfigured] = useState(false);
+  const [confirmedComparison, setConfirmedComparison] = useState(null);
 
   useEffect(() => {
     let active = true;
@@ -77,22 +78,45 @@ export function AppProvider({ children }) {
     }
   }, [cropInput, recentComparisons, language]);
 
+  const activeConfirmed = useMemo(() => {
+    if (!confirmedComparison) return null;
+    const snap = confirmedComparison.cropInput;
+    if (!snap) return null;
+    if (snap.cropId !== cropInput.cropId) return null;
+    if (snap.location !== cropInput.location) return null;
+    if (Number(snap.quantity) !== Number(cropInput.quantity)) return null;
+    if (snap.unit !== cropInput.unit) return null;
+    if (snap.qualityGrade !== cropInput.qualityGrade) return null;
+    if (snap.harvestDate !== cropInput.harvestDate) return null;
+    if (Number(snap.maxWaitDays) !== Number(cropInput.maxWaitDays)) return null;
+    if (snap.storageAvailability !== cropInput.storageAvailability) return null;
+    return confirmedComparison;
+  }, [confirmedComparison, cropInput]);
+
   const activeCrop = useMemo(
-    () => crops.find((c) => c.id === cropInput.cropId) || getCropById(cropInput.cropId),
-    [crops, cropInput.cropId]
+    () =>
+      activeConfirmed?.crop ||
+      crops.find((c) => c.id === cropInput.cropId) ||
+      getCropById(cropInput.cropId),
+    [activeConfirmed, crops, cropInput.cropId]
   );
 
-  const marketResults = useMemo(() => compareAllMarkets(cropInput, 0), [cropInput]);
+  const marketResults = useMemo(
+    () => activeConfirmed?.markets || compareAllMarkets(cropInput, 0),
+    [activeConfirmed, cropInput]
+  );
 
-  const bestMarket = marketResults[0] || null;
-  const runnerUpMarket = marketResults[1] || null;
+  const bestMarket = activeConfirmed ? activeConfirmed.bestMarket || null : marketResults[0] || null;
+  const runnerUpMarket = activeConfirmed ? activeConfirmed.runnerUpMarket || null : marketResults[1] || null;
 
   const sellDecision = useMemo(() => {
+    if (activeConfirmed?.decision) return activeConfirmed.decision;
     if (!bestMarket) return null;
     return evaluateSellDecision(bestMarket, cropInput);
-  }, [bestMarket, cropInput]);
+  }, [activeConfirmed, bestMarket, cropInput]);
 
   function submitCropComparison(newInput) {
+    setConfirmedComparison(null);
     setCropInput(newInput);
     setHasSubmittedForm(true);
 
@@ -141,7 +165,69 @@ export function AppProvider({ children }) {
       });
   }
 
+  function applyConfirmedSessionComparison(result, nextInput) {
+    const cleanInput = {
+      ...nextInput,
+      location: (nextInput.location || '').trim(),
+      quantity: Number(nextInput.quantity),
+      maxWaitDays: Number(nextInput.maxWaitDays),
+    };
+    setCropInput(cleanInput);
+    setHasSubmittedForm(true);
+    setBackendOnline(true);
+
+    if (result?.crop?.id) {
+      setCrops((prev) =>
+        prev.some((c) => c.id === result.crop.id) ? prev : [...prev, result.crop]
+      );
+    }
+
+    setConfirmedComparison({
+      cropInput: cleanInput,
+      comparisonId: result?.comparisonId || null,
+      submissionId: result?.submissionId || null,
+      crop: result?.crop || null,
+      markets: Array.isArray(result?.markets) ? result.markets : [],
+      bestMarket: result?.bestMarket || null,
+      runnerUpMarket: result?.runnerUpMarket || null,
+      decision: result?.decision || null,
+      summary: result?.summary || null,
+      dataSourceInfo: result?.dataSourceInfo || null,
+    });
+
+    const cropName =
+      result?.crop?.name ||
+      crops.find((c) => c.id === cleanInput.cropId)?.name ||
+      getCropById(cleanInput.cropId).name;
+    const top = result?.bestMarket || null;
+    const decision = result?.decision || null;
+
+    const entry = {
+      id: result?.comparisonId || `cmp-${Date.now()}`,
+      dateLabel: 'Just now (AI Assistant)',
+      cropId: cleanInput.cropId,
+      cropName,
+      location: cleanInput.location,
+      quantity: cleanInput.quantity,
+      unit: cleanInput.unit,
+      qualityGrade: cleanInput.qualityGrade,
+      harvestDate: cleanInput.harvestDate,
+      maxWaitDays: cleanInput.maxWaitDays,
+      storageAvailability: cleanInput.storageAvailability,
+      bestMarketName: top?.name || 'No Matching Data',
+      estimatedNetProceeds: top?.netProceeds || 0,
+      recommendation:
+        decision?.action === 'wait'
+          ? `Wait ${decision.recommendedDays} days (Est.)`
+          : top
+          ? 'Sell Now'
+          : 'No Matching Data',
+    };
+    setRecentComparisons((prev) => [entry, ...prev].slice(0, 6));
+  }
+
   function loadComparisonFromHistory(entry) {
+    setConfirmedComparison(null);
     setCropInput({
       location: entry.location,
       cropId: entry.cropId,
@@ -156,6 +242,7 @@ export function AppProvider({ children }) {
   }
 
   function resetToSampleData() {
+    setConfirmedComparison(null);
     setCropInput(DEFAULT_CROP_FORM);
     setRecentComparisons(INITIAL_RECENT_COMPARISONS);
   }
@@ -169,6 +256,7 @@ export function AppProvider({ children }) {
     bestMarket,
     runnerUpMarket,
     sellDecision,
+    confirmedComparison: activeConfirmed,
     recentComparisons,
     language,
     setLanguage,
@@ -176,6 +264,7 @@ export function AppProvider({ children }) {
     backendOnline,
     geminiConfigured,
     submitCropComparison,
+    applyConfirmedSessionComparison,
     loadComparisonFromHistory,
     resetToSampleData,
   };
