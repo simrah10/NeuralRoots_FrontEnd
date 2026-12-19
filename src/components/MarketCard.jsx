@@ -123,7 +123,9 @@ export default function MarketCard({ market, isBest, isRunnerUp }) {
             <Tooltip text={t('terms.transportCost')} />
           </span>
           <span className="expense-item-val tabular-nums">
-            -{formatCurrency(market.transportCost)}
+            {typeof market.transportCost === 'number' && Number.isFinite(market.transportCost)
+              ? `-${formatCurrency(market.transportCost)}`
+              : '—'}
           </span>
         </div>
         <div className="expense-item">

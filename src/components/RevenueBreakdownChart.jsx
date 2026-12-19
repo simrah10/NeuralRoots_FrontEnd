@@ -37,7 +37,9 @@ export default function RevenueBreakdownChart({ breakdown, height = 240 }) {
 
   const chartData = [
     { label: t('charts.grossSale'), value: breakdown.grossRevenue, color: '#258653' },
-    { label: t('charts.transport'), value: breakdown.transportCost, color: '#D9A441' },
+    ...(typeof breakdown.transportCost === 'number' && Number.isFinite(breakdown.transportCost)
+      ? [{ label: t('charts.transport'), value: breakdown.transportCost, color: '#D9A441' }]
+      : []),
     { label: t('charts.loadAndFees'), value: breakdown.loadingCost + breakdown.marketFees, color: '#B58932' },
     { label: t('charts.storeAndLoss'), value: breakdown.storageCost + breakdown.spoilageLoss, color: '#A63A3A' },
     { label: t('charts.netProceeds'), value: Math.max(0, breakdown.netProceeds), color: '#174D36' },

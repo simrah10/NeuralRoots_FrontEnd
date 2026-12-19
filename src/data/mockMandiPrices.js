@@ -206,7 +206,6 @@ function buildDemoMarketRecord(entry, cropInput, cropObj, waitDays) {
   const hash = stableHash(`meta||${entry.state}||${entry.district}||${entry.market}`);
   const marketFeeRate = 0.015 + (hash % 3) * 0.0025; // 1.5%, 1.75%, or 2.0%
   const loadingPerQuintal = 30 + (hash % 4) * 3; // ₹30, ₹33, ₹36, or ₹39
-  const internalAssumedKm = 30; // used strictly for simulated transport estimate; distanceKm stays null
 
   const syntheticMarket = {
     id: `demo-${entry.state === 'Telangana' ? 'ts' : 'ap'}-${normalizeMandiKey(entry.market).replace(/\s+/g, '-')}`,
@@ -216,23 +215,26 @@ function buildDemoMarketRecord(entry, cropInput, cropObj, waitDays) {
     state: entry.state,
     location: `${entry.district}, ${entry.state}`,
     type: entry.market.toLowerCase().endsWith('apmc') ? 'Regional APMC' : null,
-    distanceKm: internalAssumedKm,
-    transportPerKmPerQuintal: 1.85,
-    transportBaseFee: 420,
+    distanceKm: null, // never invent distances
+    transportPerKmPerQuintal: 0,
+    transportBaseFee: 0,
     loadingPerQuintal,
     marketFeeRate,
     paymentSpeed: null,
+    demandLevel: null,
     highlights: [],
   };
 
   const breakdown = calculateMarketBreakdown(syntheticMarket, cropInput, {
     waitDays,
     overridePricePerQuintal: demo.pricePerQuintal,
+    overrideTransportCost: 0, // exclude unverified transport from arithmetic; exposed as null below
   });
 
   return {
     ...breakdown,
     distanceKm: null, // never invent/display fake km distance
+    transportCost: null, // never invent/display fake transport cost
     commodity: demo.cropName,
     commodityNormalized: demo.cropName,
     latitude: entry.latitude,

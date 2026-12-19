@@ -38,13 +38,21 @@ export function calculateMarketBreakdown(market, cropInput, options = {}) {
   // Gross revenue before deductions
   const grossRevenue = Math.round(pricePerQuintal * quantityQuintals);
 
-  // Expenses
+  // Expenses (guard missing distances/transport so unmapped/demo mandis never produce NaN)
+  const rawDist = market.distanceKm;
+  const safeDistKm =
+    typeof rawDist === 'number' && Number.isFinite(rawDist) && rawDist > 0 ? rawDist : 0;
+  const transportBaseFee = Number(market.transportBaseFee) || 0;
+  const transportPerKm = Number(market.transportPerKmPerQuintal) || 0;
+  const loadingPerQuintal = Number(market.loadingPerQuintal) || 0;
+  const marketFeeRate = Number(market.marketFeeRate) || 0;
+
   const transportCost = Math.round(
     options.overrideTransportCost ??
-      (market.transportBaseFee + market.distanceKm * market.transportPerKmPerQuintal * quantityQuintals)
+      (transportBaseFee + safeDistKm * transportPerKm * quantityQuintals)
   );
-  const loadingCost = Math.round(market.loadingPerQuintal * quantityQuintals);
-  const marketFees = Math.round(grossRevenue * market.marketFeeRate);
+  const loadingCost = Math.round(loadingPerQuintal * quantityQuintals);
+  const marketFees = Math.round(grossRevenue * marketFeeRate);
 
   const storagePerDay = crop.storageCostPerQuintalPerDay[storageType] ?? 0;
   const storageCost = Math.round(
@@ -54,8 +62,8 @@ export function calculateMarketBreakdown(market, cropInput, options = {}) {
   // Transit spoilage (even for immediate sale, distant perishable loads have slight risk)
   const transitSpoilageRate =
     crop.category === 'Vegetable'
-      ? Math.min(0.04, market.distanceKm * 0.00022)
-      : Math.min(0.01, market.distanceKm * 0.00004);
+      ? Math.min(0.04, safeDistKm * 0.00022)
+      : Math.min(0.01, safeDistKm * 0.00004);
   const storageSpoilageRate = (crop.dailySpoilageRate[storageType] ?? 0.002) * waitDays;
   const combinedSpoilagePct =
     options.overrideSpoilagePct !== undefined
@@ -113,7 +121,27 @@ export function evaluateSellDecision(bestMarket, cropInput) {
   // Candidate wait horizon bounded by farmer patience, shelf life, and sample peak day
   const candidateWaitDays = Math.min(maxWait, Math.max(0, Math.min(crop.peakWaitDay, Math.floor(safeShelfDays * 0.7))));
 
-  const sellNow = calculateMarketBreakdown(bestMarket, cropInput, { waitDays: 0 });
+  // Preserve exact selected market price (actual AGMARKNET or deterministic demo) and known transport cost
+  const knownPrice =
+    typeof bestMarket?.pricePerQuintal === 'number' &&
+    Number.isFinite(bestMarket.pricePerQuintal) &&
+    bestMarket.pricePerQuintal > 0
+      ? bestMarket.pricePerQuintal
+      : undefined;
+  const hasKnownTransport =
+    typeof bestMarket?.transportCost === 'number' && Number.isFinite(bestMarket.transportCost);
+  const knownTransport = hasKnownTransport ? bestMarket.transportCost : 0;
+
+  const sellNowRaw = calculateMarketBreakdown(bestMarket, cropInput, {
+    waitDays: 0,
+    ...(knownPrice !== undefined ? { overridePricePerQuintal: knownPrice } : {}),
+    overrideTransportCost: knownTransport,
+  });
+  const sellNow = {
+    ...sellNowRaw,
+    distanceKm: bestMarket?.distanceKm ?? null,
+    transportCost: hasKnownTransport ? sellNowRaw.transportCost : null,
+  };
 
   if (candidateWaitDays < 2) {
     return {
@@ -136,10 +164,16 @@ export function evaluateSellDecision(bestMarket, cropInput) {
   const estGainMultiplier = 1 + (dailyPct * candidateWaitDays) / 100;
   const estFuturePrice = Math.round(sellNow.pricePerQuintal * estGainMultiplier);
 
-  const waitOption = calculateMarketBreakdown(bestMarket, cropInput, {
+  const waitOptionRaw = calculateMarketBreakdown(bestMarket, cropInput, {
     waitDays: candidateWaitDays,
     overridePricePerQuintal: estFuturePrice,
+    overrideTransportCost: knownTransport,
   });
+  const waitOption = {
+    ...waitOptionRaw,
+    distanceKm: bestMarket?.distanceKm ?? null,
+    transportCost: hasKnownTransport ? waitOptionRaw.transportCost : null,
+  };
 
   const diff = waitOption.netProceeds - sellNow.netProceeds;
   const meaningfulThreshold = Math.max(500, sellNow.grossRevenue * 0.012); // must beat ~1.2% gain to justify risk

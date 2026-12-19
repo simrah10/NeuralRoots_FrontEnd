@@ -371,7 +371,11 @@ export default function MarketComparisonPage() {
                         </td>
                         <td className="tabular-nums">{dist !== null && dist > 0 ? `${dist} km` : '—'}</td>
                         <td className="tabular-nums font-semibold">{formatCurrency(m.pricePerQuintal)}</td>
-                        <td className="tabular-nums">-{formatCurrency(m.transportCost)}</td>
+                        <td className="tabular-nums">
+                          {typeof m.transportCost === 'number' && Number.isFinite(m.transportCost)
+                            ? `-${formatCurrency(m.transportCost)}`
+                            : '—'}
+                        </td>
                         <td className="tabular-nums">-{formatCurrency(m.loadingCost + m.marketFees)}</td>
                         <td className="tabular-nums">
                           -{formatCurrency(m.storageCost + m.spoilageLoss)}{' '}

@@ -136,13 +136,21 @@ export default function RecommendationPage() {
     advice: `${decisionHeadline}. ${decisionReason}`,
   });
 
-  const revenueSpeech = t('recommendation.revenueSpeech', {
-    market: bestMarket.name,
-    gross: formatCurrency(bestMarket.grossRevenue),
-    transport: formatCurrency(bestMarket.transportCost),
-    fees: formatCurrency(bestMarket.loadingCost + bestMarket.marketFees),
-    net: formatCurrency(bestMarket.netProceeds),
-  });
+  const revenueSpeech =
+    typeof bestMarket.transportCost === 'number' && Number.isFinite(bestMarket.transportCost)
+      ? t('recommendation.revenueSpeech', {
+          market: bestMarket.name,
+          gross: formatCurrency(bestMarket.grossRevenue),
+          transport: formatCurrency(bestMarket.transportCost),
+          fees: formatCurrency(bestMarket.loadingCost + bestMarket.marketFees),
+          net: formatCurrency(bestMarket.netProceeds),
+        })
+      : t('recommendation.revenueSpeechNoTransport', {
+          market: bestMarket.name,
+          gross: formatCurrency(bestMarket.grossRevenue),
+          fees: formatCurrency(bestMarket.loadingCost + bestMarket.marketFees),
+          net: formatCurrency(bestMarket.netProceeds),
+        });
 
   const risksSpeech = localizedRisks.map((r) => `${r.title}. ${r.detail}`).join(' ');
 
@@ -155,6 +163,27 @@ export default function RecommendationPage() {
     typeof bestMarket.distanceKm === 'number' &&
     Number.isFinite(bestMarket.distanceKm) &&
     bestMarket.distanceKm > 0;
+
+  const hasTransport =
+    typeof bestMarket.transportCost === 'number' && Number.isFinite(bestMarket.transportCost);
+  const runnerUpIsActual =
+    Boolean(runnerUpMarket) &&
+    runnerUpMarket.isActualPrice === true &&
+    runnerUpMarket.isDemoFallback !== true &&
+    runnerUpMarket.priceType !== 'demo';
+  const runnerUpHasDistance =
+    Boolean(runnerUpMarket) &&
+    typeof runnerUpMarket.distanceKm === 'number' &&
+    Number.isFinite(runnerUpMarket.distanceKm) &&
+    runnerUpMarket.distanceKm > 0;
+  const anyDemoPrice = !bestIsActual || (Boolean(runnerUpMarket) && !runnerUpIsActual);
+  const mapParams = new URLSearchParams();
+  if (bestMarket.state) mapParams.set('state', bestMarket.state);
+  if (bestMarket.district) mapParams.set('district', bestMarket.district);
+  if (bestMarket.market || bestMarket.name) mapParams.set('market', bestMarket.market || bestMarket.name);
+  const bestMapUrl = `/mandi-map?${mapParams.toString()}`;
+  const bestLocationLabel =
+    [bestMarket.district, bestMarket.state].filter(Boolean).join(', ') || bestMarket.location || '';
 
   return (
     <div>
@@ -179,6 +208,9 @@ export default function RecommendationPage() {
               </p>
             </div>
             <div className="flex items-center gap-2 flex-wrap">
+              <Link to={bestMapUrl} className="btn btn-outline">
+                <MapPin size={16} /> {t('recommendation.viewOnMap')}
+              </Link>
               <Link to="/compare" className="btn btn-outline">
                 <ArrowLeft size={16} /> {t('nav.compare')}
               </Link>
@@ -192,6 +224,13 @@ export default function RecommendationPage() {
           </div>
 
           <ActiveCropBar />
+
+          {anyDemoPrice && (
+            <div className="field-help-box mb-5 flex items-start gap-2" role="note">
+              <Info size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+              <span className="text-sm font-semibold">{t('compare.demoDisclaimer')}</span>
+            </div>
+          )}
 
           {/* Hero Best Market + Recommended Timing */}
           <div className="rec-hero-grid">
@@ -210,8 +249,8 @@ export default function RecommendationPage() {
                 </div>
                 <h2 style={{ fontSize: 'clamp(1.6rem, 3vw, 2.15rem)' }}>{bestMarket.name}</h2>
                 <p className="flex items-center gap-2 text-sm mt-1">
-                  <MapPin size={15} /> {bestMarket.location}
-                  {bestHasDistance ? ` • ${bestMarket.distanceKm} km` : ''} — {cropInput.location}
+                  <MapPin size={15} /> {bestLocationLabel}
+                  {bestHasDistance ? ` • ${bestMarket.distanceKm} km` : ''}
                 </p>
 
                 <div className="mt-6">
@@ -248,6 +287,15 @@ export default function RecommendationPage() {
                   <div className="rec-stat-label">{t('recommendation.leftPerQtl')}</div>
                   <div className="rec-stat-value tabular-nums">{formatCurrency(bestMarket.netPerQuintal)}{t('common.perQtl')}</div>
                 </div>
+              </div>
+              <div className="mt-4">
+                <Link
+                  to={bestMapUrl}
+                  className="btn btn-sm"
+                  style={{ backgroundColor: 'rgba(255,255,255,0.16)', color: '#FFFFFF', border: '1px solid rgba(255,255,255,0.32)' }}
+                >
+                  <MapPin size={14} /> {t('recommendation.viewOnMap')}
+                </Link>
               </div>
             </section>
 
@@ -292,12 +340,24 @@ export default function RecommendationPage() {
                   </div>
                   <div className="flex items-center justify-between gap-2 mt-1">
                     <div>
-                      <div className="font-semibold text-charcoal">{runnerUpMarket.name}</div>
-                      <div className="text-xs text-muted">
-                        {t('common.kmAway', { km: runnerUpMarket.distanceKm })} •{' '}
-                        {t(`marketTypes.${runnerUpMarket.type}`) !== `marketTypes.${runnerUpMarket.type}`
-                          ? t(`marketTypes.${runnerUpMarket.type}`)
-                          : runnerUpMarket.type}
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <div className="font-semibold text-charcoal">{runnerUpMarket.name}</div>
+                        <span className={`badge ${runnerUpIsActual ? 'badge-emerald' : 'badge-gold'}`}>
+                          {runnerUpIsActual ? t('recommendation.actualPrice') : t('recommendation.demoPrice')}
+                        </span>
+                      </div>
+                      <div className="text-xs text-muted mt-1">
+                        {[
+                          [runnerUpMarket.district, runnerUpMarket.state].filter(Boolean).join(', '),
+                          runnerUpHasDistance ? t('common.kmAway', { km: runnerUpMarket.distanceKm }) : null,
+                          runnerUpMarket.type
+                            ? t(`marketTypes.${runnerUpMarket.type}`) !== `marketTypes.${runnerUpMarket.type}`
+                              ? t(`marketTypes.${runnerUpMarket.type}`)
+                              : runnerUpMarket.type
+                            : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' • ')}
                       </div>
                     </div>
                     <div className="font-bold text-forest tabular-nums" style={{ fontSize: 'var(--text-lg)' }}>
@@ -336,7 +396,9 @@ export default function RecommendationPage() {
                 </div>
                 <p className="text-xs text-muted mb-3">{t('recommendation.optionASub')}</p>
                 <div className="summary-row">
-                  <span className="text-muted">{t('recommendation.samplePrice')}</span>
+                  <span className="text-muted">
+                    {bestIsActual ? t('recommendation.actualPrice') : t('recommendation.demoPrice')}
+                  </span>
                   <span className="font-semibold tabular-nums">{formatCurrency(sellDecision.sellNow.pricePerQuintal)}{t('common.perQtl')}</span>
                 </div>
                 <div className="summary-row">
@@ -447,7 +509,9 @@ export default function RecommendationPage() {
                 </div>
                 <div className="expense-item">
                   <span className="expense-item-label">{t('recommendation.transport')}</span>
-                  <span className="expense-item-val tabular-nums">-{formatCurrency(bestMarket.transportCost)}</span>
+                  <span className="expense-item-val tabular-nums">
+                    {hasTransport ? `-${formatCurrency(bestMarket.transportCost)}` : '—'}
+                  </span>
                 </div>
                 <div className="expense-item">
                   <span className="expense-item-label">{t('recommendation.loadingFees')}</span>
@@ -470,30 +534,49 @@ export default function RecommendationPage() {
                   <CheckCircle2 size={18} className="text-emerald" style={{ flexShrink: 0, marginTop: 2 }} />
                   <p className="text-sm">
                     <strong>{t('recommendation.why1Title')}</strong>{' '}
-                    {t('recommendation.why1Body', {
-                      transport: formatCurrency(bestMarket.transportCost),
-                      loading: formatCurrency(bestMarket.loadingCost),
-                      fees: formatCurrency(bestMarket.marketFees),
-                    })}
+                    {hasTransport
+                      ? t('recommendation.why1Body', {
+                          transport: formatCurrency(bestMarket.transportCost),
+                          loading: formatCurrency(bestMarket.loadingCost),
+                          fees: formatCurrency(bestMarket.marketFees),
+                        })
+                      : t('recommendation.why1BodyNoTransport', {
+                          loading: formatCurrency(bestMarket.loadingCost),
+                          fees: formatCurrency(bestMarket.marketFees),
+                        })}
                   </p>
                 </div>
-                <div className="tip-card">
-                  <CheckCircle2 size={18} className="text-emerald" style={{ flexShrink: 0, marginTop: 2 }} />
-                  <p className="text-sm">
-                    <strong>{t('recommendation.why2Title')}</strong>{' '}
-                    {t('recommendation.why2Body', {
-                      km: bestMarket.distanceKm,
-                      demand: (bestMarket.demandLevel || '').toLowerCase(),
-                    })}
-                  </p>
-                </div>
-                <div className="tip-card">
-                  <CheckCircle2 size={18} className="text-emerald" style={{ flexShrink: 0, marginTop: 2 }} />
-                  <p className="text-sm">
-                    <strong>{t('recommendation.why3Title')}</strong>{' '}
-                    {t('recommendation.why3Body', { speed: bestMarket.paymentSpeed })}
-                  </p>
-                </div>
+                {bestHasDistance && bestMarket.demandLevel ? (
+                  <div className="tip-card">
+                    <CheckCircle2 size={18} className="text-emerald" style={{ flexShrink: 0, marginTop: 2 }} />
+                    <p className="text-sm">
+                      <strong>{t('recommendation.why2Title')}</strong>{' '}
+                      {t('recommendation.why2Body', {
+                        km: bestMarket.distanceKm,
+                        demand: String(bestMarket.demandLevel).toLowerCase(),
+                      })}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="tip-card">
+                    <CheckCircle2 size={18} className="text-emerald" style={{ flexShrink: 0, marginTop: 2 }} />
+                    <p className="text-sm">
+                      <strong>{t('recommendation.whyVerifiedLocationTitle')}</strong>{' '}
+                      {t('recommendation.whyVerifiedLocationBody', {
+                        source: bestMarket.coordinateSource || 'Published Directory',
+                      })}
+                    </p>
+                  </div>
+                )}
+                {bestMarket.paymentSpeed && (
+                  <div className="tip-card">
+                    <CheckCircle2 size={18} className="text-emerald" style={{ flexShrink: 0, marginTop: 2 }} />
+                    <p className="text-sm">
+                      <strong>{t('recommendation.why3Title')}</strong>{' '}
+                      {t('recommendation.why3Body', { speed: bestMarket.paymentSpeed })}
+                    </p>
+                  </div>
+                )}
               </div>
             </section>
 

@@ -1,7 +1,8 @@
 import { createContext, useContext, useState, useMemo, useEffect } from 'react';
 import { DEFAULT_CROP_FORM, INITIAL_RECENT_COMPARISONS } from '../data/tipsAndHistory';
 import { CROPS, getCropById } from '../data/cropsData';
-import { compareAllMarkets, evaluateSellDecision } from '../utils/calculations';
+import { evaluateSellDecision } from '../utils/calculations';
+import { buildCompareMarketsWithDemoFallback } from '../data/mockMandiPrices';
 import { api } from '../services/api';
 import { useI18n } from './I18nContext';
 
@@ -32,6 +33,7 @@ export function AppProvider({ children }) {
   const [backendOnline, setBackendOnline] = useState(false);
   const [geminiConfigured, setGeminiConfigured] = useState(false);
   const [confirmedComparison, setConfirmedComparison] = useState(null);
+  const [liveApiMarkets, setLiveApiMarkets] = useState([]);
 
   useEffect(() => {
     let active = true;
@@ -94,6 +96,32 @@ export function AppProvider({ children }) {
     return confirmedComparison;
   }, [confirmedComparison, cropInput]);
 
+  // Fetch actual backend markets for the active cropInput so Recommendation & Compare share one source of truth
+  useEffect(() => {
+    if (confirmedComparison?.markets?.length > 0) {
+      setLiveApiMarkets(confirmedComparison.markets);
+      return;
+    }
+    if (!backendOnline) {
+      setLiveApiMarkets([]);
+      return;
+    }
+    let cancelled = false;
+    api
+      .compareMarkets({ cropInput, waitDays: 0, sortBy: 'netProceeds', marketType: 'All' })
+      .then((res) => {
+        if (!cancelled) {
+          setLiveApiMarkets(Array.isArray(res?.markets) ? res.markets : []);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setLiveApiMarkets([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [backendOnline, confirmedComparison, cropInput]);
+
   const activeCrop = useMemo(
     () =>
       activeConfirmed?.crop ||
@@ -102,17 +130,31 @@ export function AppProvider({ children }) {
     [activeConfirmed, crops, cropInput.cropId]
   );
 
-  const marketResults = useMemo(
-    () => activeConfirmed?.markets || compareAllMarkets(cropInput, 0),
-    [activeConfirmed, cropInput]
+  // Unified market dataset across Compare Markets & Recommendation (23 mapped mandis, actual-first + deterministic demo)
+  const comparedDataset = useMemo(
+    () =>
+      buildCompareMarketsWithDemoFallback({
+        actualMarkets: activeConfirmed?.markets || liveApiMarkets,
+        cropInput,
+        crop: activeCrop,
+        waitDays: 0,
+      }),
+    [activeConfirmed?.markets, liveApiMarkets, cropInput, activeCrop]
   );
 
-  const bestMarket = activeConfirmed ? activeConfirmed.bestMarket || null : marketResults[0] || null;
-  const runnerUpMarket = activeConfirmed ? activeConfirmed.runnerUpMarket || null : marketResults[1] || null;
+  const marketResults = comparedDataset.markets;
+  const bestMarket = marketResults[0] || null;
+  const runnerUpMarket = marketResults[1] || null;
 
   const sellDecision = useMemo(() => {
-    if (activeConfirmed?.decision) return activeConfirmed.decision;
     if (!bestMarket) return null;
+    if (
+      activeConfirmed?.decision &&
+      activeConfirmed?.bestMarket?.id &&
+      activeConfirmed.bestMarket.id === bestMarket.id
+    ) {
+      return activeConfirmed.decision;
+    }
     return evaluateSellDecision(bestMarket, cropInput);
   }, [activeConfirmed, bestMarket, cropInput]);
 
@@ -121,10 +163,15 @@ export function AppProvider({ children }) {
     setCropInput(newInput);
     setHasSubmittedForm(true);
 
-    const ranked = compareAllMarkets(newInput, 0);
-    const top = ranked[0];
+    const crop = crops.find((c) => c.id === newInput.cropId) || getCropById(newInput.cropId);
+    const { markets: ranked } = buildCompareMarketsWithDemoFallback({
+      actualMarkets: [],
+      cropInput: newInput,
+      crop,
+      waitDays: 0,
+    });
+    const top = ranked[0] || null;
     const decision = top ? evaluateSellDecision(top, newInput) : null;
-    const crop = getCropById(newInput.cropId);
 
     const entry = {
       id: `cmp-${Date.now()}`,
@@ -254,6 +301,8 @@ export function AppProvider({ children }) {
     crops,
     activeCrop,
     marketResults,
+    actualMarketCount: comparedDataset.actualMarkets.length,
+    demoMarketCount: comparedDataset.demoMarkets.length,
     bestMarket,
     runnerUpMarket,
     sellDecision,
