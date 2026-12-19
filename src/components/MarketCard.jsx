@@ -3,6 +3,7 @@ import { Award, MapPin, Clock, ArrowRight, CheckCircle2 } from 'lucide-react';
 import Tooltip from './Tooltip';
 import { useI18n } from '../context/I18nContext';
 import { formatCurrency } from '../utils/formatters';
+import { hasValidCoordinates } from '../data/mandiLocationsData';
 
 export default function MarketCard({ market, isBest, isRunnerUp }) {
   const { t } = useI18n();
@@ -10,6 +11,20 @@ export default function MarketCard({ market, isBest, isRunnerUp }) {
   const marketTypeLabel = t(`marketTypes.${market.type}`) !== `marketTypes.${market.type}`
     ? t(`marketTypes.${market.type}`)
     : market.type;
+  const isActual = market.isActualPrice === true && market.isDemoFallback !== true && market.priceType !== 'demo';
+  const isDemo = market.priceType === 'demo' || market.isDemoPrice === true || !isActual;
+  const hasDistance =
+    typeof market.distanceKm === 'number' && Number.isFinite(market.distanceKm) && market.distanceKm > 0;
+  const hasPricePerKg =
+    typeof market.pricePerKg === 'number' && Number.isFinite(market.pricePerKg) && market.pricePerKg > 0;
+  const hasMapCoords = hasValidCoordinates(market);
+  const mapParams = new URLSearchParams();
+  if (market.state) mapParams.set('state', market.state);
+  if (market.district) mapParams.set('district', market.district);
+  if (market.market || market.name) mapParams.set('market', market.market || market.name);
+  const mapUrl = `/mandi-map?${mapParams.toString()}`;
+  const locationLabel =
+    market.location || [market.district, market.state].filter(Boolean).join(', ');
 
   return (
     <article className={`market-card ${rankClass}`}>
@@ -26,28 +41,48 @@ export default function MarketCard({ market, isBest, isRunnerUp }) {
                 <Award size={13} /> {t('marketCard.secondBest')}
               </span>
             )}
-            <span className="badge badge-neutral">{marketTypeLabel}</span>
+            {isActual && hasMapCoords && (
+              <span className="badge badge-emerald">
+                <CheckCircle2 size={13} /> {t('marketCard.verifiedMapBadge')}
+              </span>
+            )}
+            {isDemo && (
+              <span className="badge badge-gold">
+                {t('marketCard.demoPriceBadge')}
+              </span>
+            )}
+            {marketTypeLabel && <span className="badge badge-neutral">{marketTypeLabel}</span>}
           </div>
           <h3 style={{ fontSize: 'var(--text-xl)' }}>{market.name}</h3>
           <div className="flex items-center gap-4 text-sm text-muted mt-1 flex-wrap">
-            <span className="flex items-center gap-1">
-              <MapPin size={14} className="text-emerald" />
-              {market.location} • <strong>{t('common.kmAway', { km: market.distanceKm })}</strong>
-            </span>
-            <span className="flex items-center gap-1">
-              <Clock size={14} className="text-emerald" />
-              {t('marketCard.payment', { speed: market.paymentSpeed })}
-            </span>
+            {(locationLabel || hasDistance) && (
+              <span className="flex items-center gap-1">
+                <MapPin size={14} className="text-emerald" />
+                {locationLabel}
+                {locationLabel && hasDistance ? ' • ' : ''}
+                {hasDistance && <strong>{t('common.kmAway', { km: market.distanceKm })}</strong>}
+              </span>
+            )}
+            {market.paymentSpeed && (
+              <span className="flex items-center gap-1">
+                <Clock size={14} className="text-emerald" />
+                {t('marketCard.payment', { speed: market.paymentSpeed })}
+              </span>
+            )}
           </div>
         </div>
 
         <div className="text-right" style={{ minWidth: 130 }}>
-          <div className="text-xs text-light">{t('marketCard.sampleMarketPrice')}</div>
+          <div className="text-xs text-light">
+            {isActual ? t('marketCard.actualMarketPrice') : t('marketCard.demoMarketPrice')}
+          </div>
           <div className="font-bold text-forest tabular-nums" style={{ fontSize: 'var(--text-xl)' }}>
             {formatCurrency(market.pricePerQuintal)}
             <span className="text-xs text-light font-semibold"> {t('common.perQtl')}</span>
           </div>
-          <div className="text-xs text-muted">{t('marketCard.approxPerKg', { price: market.pricePerKg })}</div>
+          {hasPricePerKg && (
+            <div className="text-xs text-muted">{t('marketCard.approxPerKg', { price: market.pricePerKg })}</div>
+          )}
         </div>
       </div>
 
@@ -139,13 +174,20 @@ export default function MarketCard({ market, isBest, isRunnerUp }) {
           ))}
         </div>
 
-        <Link
-          to={isBest ? '/recommendation' : '/simulator'}
-          className={`btn ${isBest ? 'btn-primary' : 'btn-subtle'}`}
-        >
-          {isBest ? t('marketCard.seeRecommendation') : t('marketCard.tryDifferentPrices')}
-          <ArrowRight size={16} />
-        </Link>
+        <div className="flex items-center gap-2 flex-wrap">
+          {hasMapCoords && (
+            <Link to={mapUrl} className="btn btn-outline">
+              <MapPin size={15} /> {t('marketCard.viewOnMap')}
+            </Link>
+          )}
+          <Link
+            to={isBest ? '/recommendation' : '/simulator'}
+            className={`btn ${isBest ? 'btn-primary' : 'btn-subtle'}`}
+          >
+            {isBest ? t('marketCard.seeRecommendation') : t('marketCard.tryDifferentPrices')}
+            <ArrowRight size={16} />
+          </Link>
+        </div>
       </div>
     </article>
   );

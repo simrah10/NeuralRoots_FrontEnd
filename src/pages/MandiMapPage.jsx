@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { MarkerClusterGroup } from 'leaflet.markercluster';
@@ -69,14 +69,27 @@ function getInitialState(cropInput) {
 export default function MandiMapPage() {
   const { cropInput, activeCrop, backendOnline } = useApp();
   const { t } = useI18n();
+  const [searchParams] = useSearchParams();
 
-  const [selectedState, setSelectedState] = useState(() => getInitialState(cropInput));
+  const initialQueryState = (searchParams.get('state') || '').trim();
+  const initialQueryDistrict = (searchParams.get('district') || '').trim();
+  const initialQueryMarket = (searchParams.get('market') || '').trim();
+
+  const [selectedState, setSelectedState] = useState(() =>
+    SUPPORTED_STATES.includes(initialQueryState) ? initialQueryState : getInitialState(cropInput)
+  );
   const [selectedDistrict, setSelectedDistrict] = useState(() => {
-    const st = getInitialState(cropInput);
+    const st = SUPPORTED_STATES.includes(initialQueryState)
+      ? initialQueryState
+      : getInitialState(cropInput);
+    if (initialQueryDistrict && (STATE_DISTRICTS[st] || []).includes(initialQueryDistrict)) {
+      return initialQueryDistrict;
+    }
     const dt = (cropInput?.district || '').trim();
-    if (dt && (STATE_DISTRICTS[st] || []).includes(dt)) return dt;
+    if (!initialQueryState && dt && (STATE_DISTRICTS[st] || []).includes(dt)) return dt;
     return '';
   });
+  const pendingMarketKeyRef = useRef(normalizeMandiKey(initialQueryMarket));
 
   const [extraCatalog, setExtraCatalog] = useState({});
   const [markets, setMarkets] = useState([]);
@@ -174,12 +187,20 @@ export default function MandiMapPage() {
       return [...enrichedLive, ...extras];
     };
 
+    const pickInitialId = (list) => {
+      if (pendingMarketKeyRef.current) {
+        const matched = list.find(
+          (m) => normalizeMandiKey(m.market || m.name) === pendingMarketKeyRef.current
+        );
+        if (matched) return matched.id;
+      }
+      return list.find((m) => hasValidCoordinates(m))?.id || list[0]?.id || null;
+    };
+
     if (!backendOnline) {
       setMarkets(directoryEntries);
       setDataSourceMode('directory');
-      setSelectedMarketId(
-        directoryEntries.find((m) => hasValidCoordinates(m))?.id || directoryEntries[0]?.id || null
-      );
+      setSelectedMarketId(pickInitialId(directoryEntries));
       setIsLoading(false);
       return;
     }
@@ -215,18 +236,14 @@ export default function MandiMapPage() {
         if (hasValidCoordinates(res?.referenceLocation)) {
           setReferenceCoords(getMarketCoordinates(res.referenceLocation));
         }
-        setSelectedMarketId(
-          merged.find((m) => hasValidCoordinates(m))?.id || merged[0]?.id || null
-        );
+        setSelectedMarketId(pickInitialId(merged));
       })
       .catch((err) => {
         if (cancelled) return;
         setLoadError(err?.message || t('mandiMap.errorDesc'));
         setMarkets(directoryEntries);
         setDataSourceMode('directory');
-        setSelectedMarketId(
-          directoryEntries.find((m) => hasValidCoordinates(m))?.id || directoryEntries[0]?.id || null
-        );
+        setSelectedMarketId(pickInitialId(directoryEntries));
       })
       .finally(() => {
         if (!cancelled) setIsLoading(false);
@@ -414,6 +431,23 @@ export default function MandiMapPage() {
     const nextBoundsKey = `${selectedState}||${selectedDistrict}||${mappedMarkets.map((m) => m.id).sort().join(',')}`;
     if (boundsKeyRef.current !== nextBoundsKey) {
       boundsKeyRef.current = nextBoundsKey;
+      if (pendingMarketKeyRef.current) {
+        const target = mappedMarkets.find(
+          (m) => normalizeMandiKey(m.market || m.name) === pendingMarketKeyRef.current
+        );
+        const targetEntry = target ? markersByIdRef.current.get(target.id) : null;
+        if (target && targetEntry?.marker) {
+          pendingMarketKeyRef.current = '';
+          setSelectedMarketId(target.id);
+          if (typeof layer.zoomToShowLayer === 'function') {
+            layer.zoomToShowLayer(targetEntry.marker, () => targetEntry.marker.openPopup());
+          } else {
+            const c = getMarketCoordinates(target);
+            if (c) map.setView([c.lat, c.lng], 13);
+          }
+          return;
+        }
+      }
       if (bounds.length === 1) {
         map.setView(bounds[0], 11);
       } else if (bounds.length > 1) {

@@ -1,10 +1,11 @@
 import { useState, useMemo, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, LayoutGrid, Table as TableIcon, Award } from 'lucide-react';
+import { ArrowRight, LayoutGrid, Table as TableIcon, Award, MapPin, Loader2, CheckCircle2, Info } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useI18n } from '../context/I18nContext';
 import { MARKET_TYPES } from '../data/marketsData';
-import { compareAllMarkets } from '../utils/calculations';
+import { findPublishedCoordinates } from '../data/mandiLocationsData';
+import { buildCompareMarketsWithDemoFallback } from '../data/mockMandiPrices';
 import { formatCurrency } from '../utils/formatters';
 import { api } from '../services/api';
 import JourneySteps from '../components/JourneySteps';
@@ -14,6 +15,37 @@ import MarketCard from '../components/MarketCard';
 import ListenButton from '../components/ListenButton';
 import { EmptyState } from '../components/EmptyState';
 
+function toFiniteNumber(value) {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+/**
+ * Check whether an API market row has both a matching coordinate entry in
+ * PUBLISHED_MANDI_COORDINATES and an actual AGMARKNET CSV price record.
+ */
+export function isQualifyingCompareMarket(market) {
+  if (!market || typeof market !== 'object') return false;
+  if (market.isDirectoryOnly === true) return false;
+  if (market.isActualPrice !== true) return false;
+  if (market.isDemoFallback === true) return false;
+  if (
+    typeof market.pricePerQuintal !== 'number' ||
+    !Number.isFinite(market.pricePerQuintal) ||
+    market.pricePerQuintal <= 0
+  ) {
+    return false;
+  }
+  return Boolean(findPublishedCoordinates(market));
+}
+
+function buildMapLink(market) {
+  const params = new URLSearchParams();
+  if (market.state) params.set('state', market.state);
+  if (market.district) params.set('district', market.district);
+  if (market.market || market.name) params.set('market', market.market || market.name);
+  return `/mandi-map?${params.toString()}`;
+}
+
 export default function MarketComparisonPage() {
   const { cropInput, activeCrop, backendOnline, confirmedComparison } = useApp();
   const { t } = useI18n();
@@ -21,54 +53,82 @@ export default function MarketComparisonPage() {
   const [selectedType, setSelectedType] = useState('All');
   const [viewMode, setViewMode] = useState('cards'); // cards | table
   const [previewWaitDays, setPreviewWaitDays] = useState(0);
-  const [apiMarkets, setApiMarkets] = useState(null);
+  const [apiMarkets, setApiMarkets] = useState([]);
+  const [isLoading, setIsLoading] = useState(false);
 
   useEffect(() => {
     if (previewWaitDays === 0 && confirmedComparison?.markets?.length > 0) {
       setApiMarkets(confirmedComparison.markets);
+      setIsLoading(false);
       return;
     }
     if (!backendOnline) {
-      setApiMarkets(null);
+      setApiMarkets([]);
+      setIsLoading(false);
       return;
     }
     let cancelled = false;
+    setIsLoading(true);
     api
       .compareMarkets({ cropInput, waitDays: previewWaitDays, sortBy: 'netProceeds', marketType: 'All' })
       .then((res) => {
-        if (!cancelled && Array.isArray(res?.markets)) {
-          setApiMarkets(res.markets);
+        if (!cancelled) {
+          setApiMarkets(Array.isArray(res?.markets) ? res.markets : []);
         }
       })
       .catch(() => {
-        if (!cancelled) setApiMarkets(null);
+        if (!cancelled) setApiMarkets([]);
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoading(false);
       });
     return () => {
       cancelled = true;
     };
   }, [backendOnline, confirmedComparison, cropInput, previewWaitDays]);
 
-  const calculatedMarkets = useMemo(
-    () => apiMarkets || compareAllMarkets(cropInput, previewWaitDays),
-    [apiMarkets, cropInput, previewWaitDays]
+  const { actualMarkets, demoMarkets, markets: combinedMarkets } = useMemo(
+    () =>
+      buildCompareMarketsWithDemoFallback({
+        actualMarkets: apiMarkets,
+        cropInput,
+        crop: activeCrop,
+        waitDays: previewWaitDays,
+      }),
+    [apiMarkets, cropInput, activeCrop, previewWaitDays]
   );
 
-  const bestMarket = calculatedMarkets[0];
+  const hasDemoMarkets = demoMarkets.length > 0;
+  const bestMarket = combinedMarkets[0] || null;
   const bestId = bestMarket?.id;
-  const runnerUpId = calculatedMarkets[1]?.id;
+  const runnerUpId = combinedMarkets[1]?.id;
 
   const filteredAndSorted = useMemo(() => {
     const filtered =
       selectedType === 'All'
-        ? calculatedMarkets
-        : calculatedMarkets.filter((m) => m.type === selectedType);
+        ? combinedMarkets
+        : combinedMarkets.filter((m) => m.type === selectedType);
+
+    // Keep actual AGMARKNET prices strictly ahead of demo prices, sorting within each source group.
+    const compareMetric = (a, b) => {
+      if (sortBy === 'distanceKm') {
+        const da = toFiniteNumber(a.distanceKm);
+        const db = toFiniteNumber(b.distanceKm);
+        return (da !== null && da > 0 ? da : Infinity) - (db !== null && db > 0 ? db : Infinity);
+      }
+      if (sortBy === 'pricePerQuintal') {
+        return (toFiniteNumber(b.pricePerQuintal) ?? -Infinity) - (toFiniteNumber(a.pricePerQuintal) ?? -Infinity);
+      }
+      return (toFiniteNumber(b.netProceeds) ?? -Infinity) - (toFiniteNumber(a.netProceeds) ?? -Infinity);
+    };
 
     return [...filtered].sort((a, b) => {
-      if (sortBy === 'distanceKm') return a.distanceKm - b.distanceKm;
-      if (sortBy === 'pricePerQuintal') return b.pricePerQuintal - a.pricePerQuintal;
-      return b.netProceeds - a.netProceeds;
+      const aActual = a.priceType === 'actual' ? 0 : 1;
+      const bActual = b.priceType === 'actual' ? 0 : 1;
+      if (aActual !== bActual) return aActual - bActual;
+      return compareMetric(a, b);
     });
-  }, [calculatedMarkets, selectedType, sortBy]);
+  }, [combinedMarkets, selectedType, sortBy]);
 
   const marketTypeLabel = (type) =>
     t(`marketTypes.${type}`) !== `marketTypes.${type}` ? t(`marketTypes.${type}`) : type;
@@ -79,7 +139,7 @@ export default function MarketComparisonPage() {
         market: bestMarket.name,
         amount: formatCurrency(bestMarket.netProceeds),
       })
-    : t('compare.subtitle');
+    : t('compare.noQualifiedDesc');
 
   return (
     <div>
@@ -107,6 +167,14 @@ export default function MarketComparisonPage() {
           </div>
 
           <ActiveCropBar />
+
+          {/* Visible demo-price disclaimer whenever fallback demo prices are displayed */}
+          {hasDemoMarkets && (
+            <div className="field-help-box mb-5 flex items-start gap-2" role="note">
+              <Info size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+              <span className="text-sm font-semibold">{t('compare.demoDisclaimer')}</span>
+            </div>
+          )}
 
           {/* Simple Controls Bar */}
           <div className="controls-bar">
@@ -179,20 +247,37 @@ export default function MarketComparisonPage() {
             </div>
           </div>
 
-          <div className="filter-pills mb-5" role="group" aria-label={t('compare.filterAria')}>
-            {MARKET_TYPES.map((type) => (
-              <button
-                key={type}
-                type="button"
-                className={`filter-pill${selectedType === type ? ' active' : ''}`}
-                onClick={() => setSelectedType(type)}
-              >
-                {marketTypeLabel(type)}
-              </button>
-            ))}
+          <div className="flex items-center justify-between gap-3 flex-wrap mb-5">
+            <div className="filter-pills" role="group" aria-label={t('compare.filterAria')}>
+              {MARKET_TYPES.map((type) => (
+                <button
+                  key={type}
+                  type="button"
+                  className={`filter-pill${selectedType === type ? ' active' : ''}`}
+                  onClick={() => setSelectedType(type)}
+                >
+                  {marketTypeLabel(type)}
+                </button>
+              ))}
+            </div>
+            {!isLoading && combinedMarkets.length > 0 && (
+              <div className="flex items-center gap-2 flex-wrap">
+                {actualMarkets.length > 0 && (
+                  <span className="badge badge-emerald">
+                    <CheckCircle2 size={13} />{' '}
+                    {t('compare.actualCount', { count: actualMarkets.length })}
+                  </span>
+                )}
+                {demoMarkets.length > 0 && (
+                  <span className="badge badge-gold">
+                    {t('compare.demoCount', { count: demoMarkets.length })}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
 
-          {previewWaitDays > 0 && (
+          {previewWaitDays > 0 && combinedMarkets.length > 0 && (
             <div className="card card-sage mb-6" style={{ padding: 'var(--space-3) var(--space-5)' }}>
               <p className="text-sm text-forest">
                 {t('compare.waitNotice', { days: previewWaitDays })}{' '}
@@ -203,7 +288,19 @@ export default function MarketComparisonPage() {
             </div>
           )}
 
-          {filteredAndSorted.length === 0 ? (
+          {isLoading ? (
+            <div className="card flex items-center justify-center gap-2" style={{ padding: 'var(--space-8)' }} role="status">
+              <Loader2 size={18} className="spin-icon text-forest" />
+              <span className="text-sm font-semibold text-forest">{t('compare.loadingText')}</span>
+            </div>
+          ) : combinedMarkets.length === 0 ? (
+            <EmptyState
+              title={t('compare.noQualifiedTitle')}
+              description={t('compare.noQualifiedDesc')}
+              actionLabel={t('compare.noQualifiedAction')}
+              actionTo="/mandi-map"
+            />
+          ) : filteredAndSorted.length === 0 ? (
             <EmptyState
               title={t('compare.emptyTitle')}
               description={t('compare.emptyDesc')}
@@ -228,7 +325,7 @@ export default function MarketComparisonPage() {
                   <tr>
                     <th>{t('compare.tableMarket')}</th>
                     <th>{t('compare.tableDistance')}</th>
-                    <th>{t('compare.tablePrice')}</th>
+                    <th>{actualMarkets.length > 0 && !hasDemoMarkets ? t('compare.tableActualPrice') : t('compare.tablePrice')}</th>
                     <th>{t('compare.tableTransport')}</th>
                     <th>{t('compare.tableLoadFees')}</th>
                     <th>{t('compare.tableStorageLoss')}</th>
@@ -239,12 +336,20 @@ export default function MarketComparisonPage() {
                   {filteredAndSorted.map((m) => {
                     const isBest = m.id === bestId;
                     const isRunner = m.id === runnerUpId;
+                    const isActual = m.priceType === 'actual';
+                    const dist = toFiniteNumber(m.distanceKm);
                     return (
                       <tr key={m.id} className={isBest ? 'row-best' : ''}>
                         <td>
                           <div className="font-semibold text-forest">{m.name}</div>
                           <div className="flex items-center gap-2 mt-1 flex-wrap">
-                            <span className="text-xs text-light">{marketTypeLabel(m.type)}</span>
+                            <span
+                              className={`badge ${isActual ? 'badge-emerald' : 'badge-gold'}`}
+                              style={{ padding: '0.1rem 0.5rem' }}
+                            >
+                              {isActual ? t('compare.tableActualBadge') : t('compare.tableDemoBadge')}
+                            </span>
+                            {m.type && <span className="text-xs text-light">{marketTypeLabel(m.type)}</span>}
                             {isBest && (
                               <span className="badge badge-forest" style={{ padding: '0.1rem 0.5rem' }}>
                                 <Award size={11} /> {t('compare.badgeBest')}
@@ -255,9 +360,16 @@ export default function MarketComparisonPage() {
                                 {t('compare.badgeRunnerUp')}
                               </span>
                             )}
+                            <Link
+                              to={buildMapLink(m)}
+                              className="text-xs font-semibold text-forest"
+                              style={{ display: 'inline-flex', alignItems: 'center', gap: 3, textDecoration: 'underline' }}
+                            >
+                              <MapPin size={11} /> {t('compare.viewOnMap')}
+                            </Link>
                           </div>
                         </td>
-                        <td className="tabular-nums">{m.distanceKm} km</td>
+                        <td className="tabular-nums">{dist !== null && dist > 0 ? `${dist} km` : '—'}</td>
                         <td className="tabular-nums font-semibold">{formatCurrency(m.pricePerQuintal)}</td>
                         <td className="tabular-nums">-{formatCurrency(m.transportCost)}</td>
                         <td className="tabular-nums">-{formatCurrency(m.loadingCost + m.marketFees)}</td>

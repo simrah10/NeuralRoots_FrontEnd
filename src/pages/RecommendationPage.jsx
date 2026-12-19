@@ -146,6 +146,16 @@ export default function RecommendationPage() {
 
   const risksSpeech = localizedRisks.map((r) => `${r.title}. ${r.detail}`).join(' ');
 
+  // Distinguish actual AGMARKNET price from simulated demo/sample prices accurately
+  const bestIsActual =
+    bestMarket.isActualPrice === true &&
+    bestMarket.isDemoFallback !== true &&
+    bestMarket.priceType !== 'demo';
+  const bestHasDistance =
+    typeof bestMarket.distanceKm === 'number' &&
+    Number.isFinite(bestMarket.distanceKm) &&
+    bestMarket.distanceKm > 0;
+
   return (
     <div>
       <SampleDataBanner />
@@ -193,14 +203,15 @@ export default function RecommendationPage() {
                       <Award size={13} /> {t('recommendation.bestBadge')}
                     </span>
                     <span className="badge" style={{ backgroundColor: 'rgba(255,255,255,0.16)', color: '#FFFFFF' }}>
-                      {t('common.sampleDataNotice')}
+                      {bestIsActual ? t('recommendation.actualPriceBadge') : t('recommendation.demoPriceBadge')}
                     </span>
                   </div>
                   <ListenButton id="rec-hero" text={heroSpeech} onDark />
                 </div>
                 <h2 style={{ fontSize: 'clamp(1.6rem, 3vw, 2.15rem)' }}>{bestMarket.name}</h2>
                 <p className="flex items-center gap-2 text-sm mt-1">
-                  <MapPin size={15} /> {bestMarket.location} • {bestMarket.distanceKm} km — {cropInput.location}
+                  <MapPin size={15} /> {bestMarket.location}
+                  {bestHasDistance ? ` • ${bestMarket.distanceKm} km` : ''} — {cropInput.location}
                 </p>
 
                 <div className="mt-6">
@@ -224,7 +235,9 @@ export default function RecommendationPage() {
 
               <div className="rec-stats-strip">
                 <div>
-                  <div className="rec-stat-label">{t('recommendation.samplePrice')}</div>
+                  <div className="rec-stat-label">
+                    {bestIsActual ? t('recommendation.actualPrice') : t('recommendation.demoPrice')}
+                  </div>
                   <div className="rec-stat-value tabular-nums">{formatCurrency(bestMarket.pricePerQuintal)}{t('common.perQtl')}</div>
                 </div>
                 <div>
