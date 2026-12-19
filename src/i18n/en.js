@@ -874,4 +874,13 @@ export default {
     offlineSavedNotice: 'Backend unreachable — calculated locally using deterministic demo prices on verified mapped mandis.',
     mandiVarietyGrade: 'Variety: {{variety}} • Grade: {{grade}}',
   },
+  priceFallback: {
+    perQuintal: '/ quintal',
+    demoBadge: 'DEMO ESTIMATE',
+    liveBadge: 'LIVE MANDI',
+    demoTooltip: 'Illustrative demo estimate, not a verified live mandi price.',
+    sellRefNote: 'Illustrative reference only — not a guaranteed selling price.',
+    demoSourceLabel: 'Demo Estimate (Fallback)',
+    realSourceLabel: 'AGMARKNET / Verified Mandi',
+  },
 };

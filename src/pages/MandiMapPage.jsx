@@ -19,6 +19,7 @@ import {
 import { useApp } from '../context/AppContext';
 import { useI18n } from '../context/I18nContext';
 import { api } from '../services/api';
+import { enrichMarketWithPriceFallback } from '../services/marketPriceService';
 import { formatCurrency } from '../utils/formatters';
 import {
   STATE_DISTRICTS,
@@ -34,6 +35,7 @@ import {
 } from '../data/mandiLocationsData';
 import SampleDataBanner from '../components/SampleDataBanner';
 import ListenButton from '../components/ListenButton';
+import MarketPriceDisplay from '../components/MarketPriceDisplay';
 import { EmptyState } from '../components/EmptyState';
 
 function createMandiIcon(isSelected, isLive) {
@@ -154,7 +156,9 @@ export default function MandiMapPage() {
     setLoadError(null);
     setReferenceCoords(null);
 
-    const directoryEntries = getDirectoryMandis(selectedState, selectedDistrict);
+    const directoryEntries = getDirectoryMandis(selectedState, selectedDistrict).map((m) =>
+      enrichMarketWithPriceFallback(m, { crop: 'wheat' })
+    );
 
     const pickInitialId = (list) => {
       if (pendingMarketKeyRef.current) {
@@ -180,11 +184,14 @@ export default function MandiMapPage() {
         state: selectedState,
         ...(selectedDistrict ? { district: selectedDistrict } : {}),
         includeUnmapped: true,
+        includeDemoFallback: true,
       })
       .then((res) => {
         if (cancelled) return;
         const rows = Array.isArray(res?.markets) ? res.markets : [];
-        const enrichedRows = rows.map((m) => attachPublishedCoordinates(m));
+        const enrichedRows = rows.map((m) =>
+          enrichMarketWithPriceFallback(attachPublishedCoordinates(m), { crop: 'wheat' })
+        );
         const finalRows = enrichedRows.length > 0 ? enrichedRows : directoryEntries;
         const hasActual = finalRows.some((m) => m.isActualPrice === true && m.isDemoFallback !== true);
         const hasDir = finalRows.some((m) => m.isDirectoryOnly === true);
@@ -342,16 +349,17 @@ export default function MandiMapPage() {
 
       const cropName = market.commodityNormalized || market.commodity || '';
       const hasLivePrice = isLive && typeof market.pricePerQuintal === 'number' && market.pricePerQuintal > 0;
-      const priceText = hasLivePrice
-        ? `${formatCurrency(market.pricePerQuintal)} ${t('common.perQtl')}`
-        : t('mandiMap.priceNotAvailable');
+      const hasAnyPrice = typeof market.pricePerQuintal === 'number' && market.pricePerQuintal > 0;
+      const priceText = hasAnyPrice
+        ? `${formatCurrency(market.pricePerQuintal)} ${t('priceFallback.perQuintal')}`
+        : '';
       const distText = getReliableDistance(market);
       const dirUrl = getGoogleMapsDirectionsUrl(market, selectedState, selectedDistrict);
       const stateText = market.state || selectedState || t('common.notSpecified');
       const districtText = market.district || selectedDistrict || t('common.notSpecified');
       const statusBadgeHtml = isLive
         ? `<span style="display:inline-block;padding:2px 7px;border-radius:999px;background:#E5F4EC;color:#174D36;font-size:0.7rem;font-weight:700;margin-bottom:4px;">${escapeHtml(t('mandiMap.liveLabel'))}</span>`
-        : `<span style="display:inline-block;padding:2px 7px;border-radius:999px;background:#EEF2EF;color:#425249;font-size:0.7rem;font-weight:700;margin-bottom:4px;">${escapeHtml(t('mandiMap.dirOnlyBadge'))}</span>`;
+        : `<span style="display:inline-block;padding:2px 7px;border-radius:999px;background:#FFF4D8;color:#7D5A0B;font-size:0.7rem;font-weight:700;margin-bottom:4px;" title="${escapeHtml(t('priceFallback.demoTooltip'))}">${escapeHtml(t('priceFallback.demoBadge'))}</span>`;
       const sourceHtml = market.coordinateSourceUrl
         ? `<div style="font-size:0.74rem;color:#6B7B72;margin-top:4px;"><strong>${escapeHtml(t('mandiMap.coordSourceField'))}:</strong> <a href="${escapeHtml(market.coordinateSourceUrl)}" target="_blank" rel="noopener noreferrer" style="color:#174D36;text-decoration:underline;">${escapeHtml(market.coordinateSource || 'Source')}</a></div>`
         : '';
@@ -363,7 +371,7 @@ export default function MandiMapPage() {
           <div style="font-size:0.8rem;color:#526158;"><strong>${escapeHtml(t('mandiMap.stateField'))}:</strong> ${escapeHtml(stateText)}</div>
           <div style="font-size:0.8rem;color:#526158;"><strong>${escapeHtml(t('mandiMap.districtField'))}:</strong> ${escapeHtml(districtText)}</div>
           ${cropName ? `<div style="font-size:0.8rem;color:#526158;"><strong>${escapeHtml(t('mandiMap.cropField'))}:</strong> ${escapeHtml(cropName)}</div>` : ''}
-          ${hasLivePrice ? `<div style="font-size:0.8rem;color:#26332C;"><strong>${escapeHtml(t('mandiMap.priceField'))}:</strong> ${escapeHtml(priceText)}</div>` : ''}
+          ${hasAnyPrice ? `<div style="font-size:0.8rem;color:#26332C;"><strong>${escapeHtml(t('mandiMap.priceField'))}:</strong> ${escapeHtml(priceText)}${hasLivePrice ? '' : ` <span style="color:#7D5A0B;font-size:0.72rem;">(${escapeHtml(t('priceFallback.demoBadge'))})</span>`}</div>` : ''}
           ${distText !== t('mandiMap.distanceNotAvailable') ? `<div style="font-size:0.8rem;color:#526158;"><strong>${escapeHtml(t('mandiMap.distanceField'))}:</strong> ${escapeHtml(distText)}</div>` : ''}
           ${sourceHtml}
           <a href="${escapeHtml(dirUrl)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;margin-top:8px;padding:5px 10px;border-radius:6px;background:#174D36;color:#FFFFFF;font-size:0.78rem;font-weight:600;text-decoration:none;">
@@ -702,11 +710,12 @@ export default function MandiMapPage() {
                   </div>
                   <div className="summary-row">
                     <span className="text-muted">{t('mandiMap.priceField')}</span>
-                    <span className="font-bold text-forest tabular-nums">
-                      {typeof selectedMarket.pricePerQuintal === 'number' && selectedMarket.pricePerQuintal > 0
-                        ? `${formatCurrency(selectedMarket.pricePerQuintal)} ${t('common.perQtl')}`
-                        : t('mandiMap.priceNotAvailable')}
-                    </span>
+                    <MarketPriceDisplay
+                      pricePerQuintal={selectedMarket.pricePerQuintal}
+                      isActual={selectedIsLive}
+                      isDemo={!selectedIsLive}
+                      size="sm"
+                    />
                   </div>
                   {selectedIsLive &&
                     typeof selectedMarket.minPrice === 'number' &&
@@ -840,14 +849,16 @@ export default function MandiMapPage() {
                           </h3>
                         </div>
 
-                        {hasLivePrice && (
-                          <div className="mandi-mapped-card-price">
-                            <div className="font-bold text-forest tabular-nums">
-                              {formatCurrency(m.pricePerQuintal)}
-                            </div>
-                            <div className="text-xs text-muted">{t('common.perQtl')}</div>
-                          </div>
-                        )}
+                        <div className="mandi-mapped-card-price">
+                          <MarketPriceDisplay
+                            pricePerQuintal={m.pricePerQuintal}
+                            isActual={isLive}
+                            isDemo={!isLive}
+                            showBadge={!isLive}
+                            showTooltip={!isLive}
+                            size="sm"
+                          />
+                        </div>
                       </div>
 
                       <div className="mandi-mapped-card-meta">
@@ -962,11 +973,12 @@ export default function MandiMapPage() {
                       </div>
                       <div className="flex items-center gap-3 flex-wrap">
                         <div className="text-right">
-                          <div className="font-bold text-forest tabular-nums">
-                            {typeof m.pricePerQuintal === 'number' && m.pricePerQuintal > 0
-                              ? `${formatCurrency(m.pricePerQuintal)} ${t('common.perQtl')}`
-                              : t('mandiMap.priceNotAvailable')}
-                          </div>
+                          <MarketPriceDisplay
+                            pricePerQuintal={m.pricePerQuintal}
+                            isActual={isLive}
+                            isDemo={!isLive}
+                            size="sm"
+                          />
                         </div>
                         <a
                           href={dirUrl}

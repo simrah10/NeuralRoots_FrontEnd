@@ -20,6 +20,8 @@ import PriceTrendChart from '../components/PriceTrendChart';
 import SampleDataBanner from '../components/SampleDataBanner';
 import ListenButton from '../components/ListenButton';
 import { EmptyState } from '../components/EmptyState';
+import MarketPriceDisplay from '../components/MarketPriceDisplay';
+import { resolveMarketPrice } from '../services/marketPriceService';
 import { formatCurrency, formatQuantity } from '../utils/formatters';
 
 const TIP_KEYS = ['tip1', 'tip2', 'tip3', 'tip4'];
@@ -179,6 +181,13 @@ export default function DashboardPage() {
                 const isSelected = crop.id === chartCrop.id;
                 const isUp = crop.trend7DayPct > 1.2;
                 const isDown = crop.trend7DayPct < 0;
+                const resolved = resolveMarketPrice({
+                  crop: crop.id || crop.name,
+                  realPrice: crop.isActualPrice ? crop.referencePricePerQuintal : null,
+                  isActual: crop.isActualPrice === true && crop.isDemoFallback !== true,
+                  referencePrice: crop.referencePricePerQuintal,
+                  typicalRange: crop.typicalRange,
+                });
                 return (
                   <button
                     key={crop.id}
@@ -190,10 +199,13 @@ export default function DashboardPage() {
                       <span className="font-semibold text-charcoal">{crop.name}</span>
                       <span className="badge badge-neutral">{crop.category}</span>
                     </div>
-                    <div className="font-bold text-forest tabular-nums" style={{ fontSize: 'var(--text-2xl)' }}>
-                      {formatCurrency(crop.referencePricePerQuintal)}
-                      <span className="text-xs text-light font-semibold"> {t('common.perQtl')}</span>
-                    </div>
+                    <MarketPriceDisplay
+                      pricePerQuintal={resolved.pricePerQuintal}
+                      isActual={resolved.isActualPrice}
+                      isDemo={resolved.isDemoFallback}
+                      inline
+                      size="lg"
+                    />
                     <div
                       className="flex items-center gap-1 text-xs font-semibold mt-1"
                       style={{

@@ -12,6 +12,7 @@ import JourneySteps from '../components/JourneySteps';
 import ActiveCropBar from '../components/ActiveCropBar';
 import SampleDataBanner from '../components/SampleDataBanner';
 import MarketCard from '../components/MarketCard';
+import MarketPriceDisplay from '../components/MarketPriceDisplay';
 import ListenButton from '../components/ListenButton';
 import { EmptyState } from '../components/EmptyState';
 
@@ -412,7 +413,10 @@ export default function MarketComparisonPage() {
                   {filteredAndSorted.map((m) => {
                     const isBest = m.id === bestId;
                     const isRunner = m.id === runnerUpId;
-                    const isActual = m.priceType === 'actual';
+                    const isActual =
+                      m.isActualPrice === true &&
+                      m.isDemoFallback !== true &&
+                      String(m.priceType || '').toLowerCase() !== 'demo';
                     const dist = toFiniteNumber(m.distanceKm);
                     return (
                       <tr key={m.id} className={isBest ? 'row-best' : ''}>
@@ -422,8 +426,9 @@ export default function MarketComparisonPage() {
                             <span
                               className={`badge ${isActual ? 'badge-emerald' : 'badge-gold'}`}
                               style={{ padding: '0.1rem 0.5rem' }}
+                              title={!isActual ? t('priceFallback.demoTooltip') : undefined}
                             >
-                              {isActual ? t('compare.tableActualBadge') : t('compare.tableDemoBadge')}
+                              {isActual ? t('priceFallback.liveBadge') : t('priceFallback.demoBadge')}
                             </span>
                             {m.type && <span className="text-xs text-light">{marketTypeLabel(m.type)}</span>}
                             {isBest && (
@@ -446,7 +451,15 @@ export default function MarketComparisonPage() {
                           </div>
                         </td>
                         <td className="tabular-nums">{dist !== null && dist > 0 ? `${dist} km` : '—'}</td>
-                        <td className="tabular-nums font-semibold">{formatCurrency(m.pricePerQuintal)}</td>
+                        <td className="tabular-nums font-semibold">
+                          <MarketPriceDisplay
+                            pricePerQuintal={m.pricePerQuintal}
+                            isActual={isActual}
+                            isDemo={!isActual}
+                            showBadge={false}
+                            size="sm"
+                          />
+                        </td>
                         <td className="tabular-nums">
                           {typeof m.transportCost === 'number' && Number.isFinite(m.transportCost)
                             ? `-${formatCurrency(m.transportCost)}`

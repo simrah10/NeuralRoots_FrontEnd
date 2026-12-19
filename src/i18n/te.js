@@ -874,4 +874,13 @@ export default {
     offlineSavedNotice: 'బ్యాకెండ్ అందలేదు — ధృవీకరించిన మండీలపై డెమో ధరలతో స్థానికంగా లెక్కించబడింది.',
     mandiVarietyGrade: 'రకం: {{variety}} • గ్రేడ్: {{grade}}',
   },
+  priceFallback: {
+    perQuintal: '/ క్వింటాల్',
+    demoBadge: 'డెమో అంచనా',
+    liveBadge: 'లైవ్ మండి',
+    demoTooltip: 'ఇది ఉదాహరణ డెమో అంచనా మాత్రమే, ధృవీకరించిన లైవ్ మండి ధర కాదు.',
+    sellRefNote: 'సూచనాత్మక సమాచారం మాత్రమే — ఇది హామీ ఇవ్వబడిన అమ్మకపు ధర కాదు.',
+    demoSourceLabel: 'డెమో అంచనా (ఫాల్‌బ్యాక్)',
+    realSourceLabel: 'AGMARKNET / ధృవీకరించిన మండి',
+  },
 };

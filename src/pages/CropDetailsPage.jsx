@@ -22,7 +22,9 @@ import { DEFAULT_CROP_FORM } from '../data/tipsAndHistory';
 import { validateCropForm } from '../utils/validation';
 import { toQuintals } from '../utils/calculations';
 import { buildCompareMarketsWithDemoFallback } from '../data/mockMandiPrices';
+import { resolveMarketPrice } from '../services/marketPriceService';
 import { formatCurrency, formatQuantity, formatDateReadable } from '../utils/formatters';
+import MarketPriceDisplay from '../components/MarketPriceDisplay';
 
 const SUGGESTED_LOCATIONS = [
   'Prakasam, Andhra Pradesh',
@@ -536,6 +538,16 @@ export default function CropDetailsPage() {
                     <div className="crop-pick-grid" role="radiogroup" aria-label={t('cropDetails.selectCropAria')}>
                       {availableCrops.map((crop) => {
                         const selected = form.cropId === crop.id;
+                        const resolved = resolveMarketPrice({
+                          crop: crop.id || crop.name,
+                          state: form.state,
+                          district: form.district,
+                          market: form.market,
+                          realPrice: crop.isActualPrice ? crop.referencePricePerQuintal : null,
+                          isActual: crop.isActualPrice === true && crop.isDemoFallback !== true,
+                          referencePrice: crop.referencePricePerQuintal,
+                          typicalRange: crop.typicalRange,
+                        });
                         return (
                           <button
                             key={crop.id}
@@ -552,17 +564,13 @@ export default function CropDetailsPage() {
                               {selected && <CheckCircle2 size={20} className="text-forest" />}
                             </div>
                             <span className="text-xs text-muted">{crop.category}</span>
-                            {crop.referencePricePerQuintal != null ? (
-                              <span className="text-sm font-semibold text-charcoal tabular-nums">
-                                {t('cropDetails.samplePerQtl', {
-                                  price: formatCurrency(crop.referencePricePerQuintal),
-                                })}
-                              </span>
-                            ) : (
-                              <span className="text-sm font-semibold text-charcoal">
-                                {t('cropDetails.mandiDatasetCrop')}
-                              </span>
-                            )}
+                            <MarketPriceDisplay
+                              pricePerQuintal={resolved.pricePerQuintal}
+                              isActual={resolved.isActualPrice}
+                              isDemo={resolved.isDemoFallback}
+                              inline
+                              size="sm"
+                            />
                           </button>
                         );
                       })}
@@ -576,6 +584,7 @@ export default function CropDetailsPage() {
 
                     <div className="field-help-box mt-6">
                       <strong>{t('cropDetails.tipFor', { crop: selectedCrop.name })}</strong> {cropTip}
+                      <div className="text-xs text-muted mt-1">{t('priceFallback.sellRefNote')}</div>
                     </div>
                   </div>
                 )}

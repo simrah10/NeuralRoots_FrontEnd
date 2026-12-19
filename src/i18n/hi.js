@@ -874,4 +874,13 @@ export default {
     offlineSavedNotice: 'बैकएंड से संपर्क नहीं हुआ — सत्यापित मंडियों पर डेमो भाव से स्थानीय गणना की गई।',
     mandiVarietyGrade: 'किस्म: {{variety}} • ग्रेड: {{grade}}',
   },
+  priceFallback: {
+    perQuintal: '/ क्विंटल',
+    demoBadge: 'डेमो अनुमान',
+    liveBadge: 'लाइव मंडी',
+    demoTooltip: 'यह केवल उदाहरण के लिए डेमो अनुमान है, सत्यापित लाइव मंडी भाव नहीं है।',
+    sellRefNote: 'केवल संकेतात्मक संदर्भ — यह गारंटीड बिक्री मूल्य नहीं है।',
+    demoSourceLabel: 'डेमो अनुमान (फ़ॉलबैक)',
+    realSourceLabel: 'AGMARKNET / सत्यापित मंडी',
+  },
 };

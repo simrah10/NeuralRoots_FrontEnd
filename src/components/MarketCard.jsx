@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { Award, MapPin, Clock, ArrowRight, CheckCircle2 } from 'lucide-react';
 import Tooltip from './Tooltip';
+import MarketPriceDisplay from './MarketPriceDisplay';
 import { useI18n } from '../context/I18nContext';
 import { formatCurrency } from '../utils/formatters';
 import { hasValidCoordinates } from '../data/mandiLocationsData';
@@ -11,8 +12,14 @@ export default function MarketCard({ market, isBest, isRunnerUp }) {
   const marketTypeLabel = t(`marketTypes.${market.type}`) !== `marketTypes.${market.type}`
     ? t(`marketTypes.${market.type}`)
     : market.type;
-  const isActual = market.isActualPrice === true && market.isDemoFallback !== true && market.priceType !== 'demo';
-  const isDemo = market.priceType === 'demo' || market.isDemoPrice === true || !isActual;
+  const isActual =
+    market.isActualPrice === true &&
+    market.isDemoFallback !== true &&
+    String(market.priceType || '').toLowerCase() !== 'demo';
+  const isDemo =
+    String(market.priceType || '').toLowerCase() === 'demo' ||
+    market.isDemoPrice === true ||
+    !isActual;
   const hasDistance =
     typeof market.distanceKm === 'number' && Number.isFinite(market.distanceKm) && market.distanceKm > 0;
   const hasPricePerKg =
@@ -88,10 +95,13 @@ export default function MarketCard({ market, isBest, isRunnerUp }) {
           <div className="text-xs text-light">
             {isActual ? t('marketCard.actualMarketPrice') : t('marketCard.demoMarketPrice')}
           </div>
-          <div className="font-bold text-forest tabular-nums" style={{ fontSize: 'var(--text-xl)' }}>
-            {formatCurrency(market.pricePerQuintal)}
-            <span className="text-xs text-light font-semibold"> {t('common.perQtl')}</span>
-          </div>
+          <MarketPriceDisplay
+            pricePerQuintal={market.pricePerQuintal}
+            isActual={isActual}
+            isDemo={isDemo}
+            showBadge={isDemo}
+            showTooltip={isDemo}
+          />
           {hasPricePerKg && (
             <div className="text-xs text-muted">{t('marketCard.approxPerKg', { price: market.pricePerKg })}</div>
           )}

@@ -6,12 +6,41 @@
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:5000').replace(/\/+$/, '');
 
 export class ApiError extends Error {
-  constructor(message, status = 500, details = null) {
+  constructor(message, status = 500, details = null, errorType = 'http') {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.details = details;
+    this.errorType = errorType;
+    this.isHttpError = errorType === 'http';
+    this.isNetworkError = errorType === 'network';
+    this.isTimeout = errorType === 'timeout';
   }
+}
+
+function buildRequestHeaders(options = {}) {
+  const headers = new Headers(options.headers || undefined);
+  const method = String(options.method || 'GET').toUpperCase();
+  const hasBody = options.body !== undefined && options.body !== null;
+  const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
+  const isBinaryBody =
+    (typeof Blob !== 'undefined' && options.body instanceof Blob) ||
+    (typeof ArrayBuffer !== 'undefined' && options.body instanceof ArrayBuffer);
+
+  // Only attach JSON Content-Type for requests that actually carry a non-FormData/non-binary body.
+  // Keeping GET/HEAD bodyless requests free of Content-Type avoids unnecessary CORS OPTIONS preflights.
+  if (
+    hasBody &&
+    method !== 'GET' &&
+    method !== 'HEAD' &&
+    !isFormData &&
+    !isBinaryBody &&
+    !headers.has('Content-Type')
+  ) {
+    headers.set('Content-Type', 'application/json');
+  }
+
+  return headers;
 }
 
 async function request(path, options = {}, timeoutMs = 15000) {
@@ -19,10 +48,7 @@ async function request(path, options = {}, timeoutMs = 15000) {
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
-    const isFormData = options.body instanceof FormData;
-    const headers = isFormData
-      ? { ...(options.headers || {}) }
-      : { 'Content-Type': 'application/json', ...(options.headers || {}) };
+    const headers = buildRequestHeaders(options);
 
     const res = await fetch(`${API_BASE_URL}${path}`, {
       ...options,
@@ -33,22 +59,30 @@ async function request(path, options = {}, timeoutMs = 15000) {
     const json = await res.json().catch(() => null);
     if (!res.ok || (json && json.success === false)) {
       throw new ApiError(
-        json?.error || `Request failed with status ${res.status}`,
+        json?.error || `Request failed with HTTP ${res.status}`,
         res.status,
-        json?.details || null
+        json?.details || null,
+        'http'
       );
     }
     return json?.data ?? json;
   } catch (err) {
-    if (err.name === 'AbortError') {
-      throw new ApiError('Request timed out. Please try again.', 504);
+    if (err?.name === 'AbortError') {
+      throw new ApiError(
+        'Request timed out. Please try again.',
+        504,
+        { code: 'timeout' },
+        'timeout'
+      );
     }
     if (err instanceof ApiError) {
       throw err;
     }
     throw new ApiError(
-      'Unable to reach the server. Please check your connection or continue with the manual form.',
-      0
+      'Unable to reach the server due to a network or CORS error. Please check your connection or continue with the manual form.',
+      0,
+      { code: 'network_or_cors', cause: err?.message || null },
+      'network'
     );
   } finally {
     clearTimeout(timer);
@@ -89,6 +123,12 @@ export const api = {
     request(`/api/mandi/prices/crop/${encodeURIComponent(cropId)}${buildQueryString(params)}`),
   getLatestMandiPrice: (params = {}) => request(`/api/mandi/prices/latest${buildQueryString(params)}`),
   getMandiPriceHistory: (params = {}) => request(`/api/mandi/prices/history${buildQueryString(params)}`),
+  resolveMarketPrice: (params = {}) => request(`/api/market-prices/resolve${buildQueryString(params)}`),
+  resolveMarketPricesBatch: (items = [], includeDemoFallback = true) =>
+    request('/api/market-prices/batch', {
+      method: 'POST',
+      body: JSON.stringify({ items, includeDemoFallback }),
+    }),
 
   submitCropDetails: (cropInput, language = 'en', options = {}) =>
     request('/api/crops/details', {

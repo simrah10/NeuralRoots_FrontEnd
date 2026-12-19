@@ -18,9 +18,12 @@ import {
   normalizeMandiKey,
 } from './mandiLocationsData.js';
 import { calculateMarketBreakdown } from '../utils/calculations.js';
+import {
+  DEMO_PRICE_TOOLTIP,
+  generateDeterministicDemoPrice,
+} from '../services/marketPriceService.js';
 
-export const DEMO_PRICE_DISCLAIMER =
-  'Demo prices are simulated for prototype demonstration and are not live market rates.';
+export const DEMO_PRICE_DISCLAIMER = DEMO_PRICE_TOOLTIP;
 
 /** Optional extra crop baselines for backend-supplied crop IDs outside static CROPS. */
 const EXTRA_CROP_BASELINES = {
@@ -101,15 +104,14 @@ function getCropReference(cropId, cropObj) {
 }
 
 function computeDemoPrice(entry, cropRef) {
-  const marketKey = normalizeMandiKey(entry.market);
-  const hash = stableHash(`${entry.state}||${entry.district}||${entry.market}||${cropRef.id}`);
-  // Deterministic spread between -4.5% and +4.5%
-  const spreadFactor = 0.955 + (hash % 91) / 1000;
-  const tierFactor = HUB_TIER_FACTOR[marketKey] ?? 1.0;
-  const raw = cropRef.referencePricePerQuintal * spreadFactor * tierFactor;
-  const rounded = Math.round(raw / 10) * 10;
-  const [minP, maxP] = cropRef.typicalRange;
-  return Math.min(maxP, Math.max(minP, rounded));
+  return generateDeterministicDemoPrice({
+    crop: cropRef.id || cropRef.name,
+    state: entry.state,
+    district: entry.district,
+    market: entry.market,
+    referencePrice: cropRef.referencePricePerQuintal,
+    typicalRange: cropRef.typicalRange,
+  }).pricePerQuintal;
 }
 
 function makeMandiKey(state, district, market) {
