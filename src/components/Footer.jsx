@@ -39,6 +39,7 @@ export default function Footer() {
             <Link to="/">{t('nav.home')}</Link>
             <Link to="/crop-details">{t('nav.sell')}</Link>
             <Link to="/compare">{t('nav.compare')}</Link>
+            <Link to="/mandi-map">{t('nav.map')}</Link>
             <Link to="/recommendation">{t('nav.recommendation')}</Link>
             <Link to="/assistant">{t('nav.assistant')}</Link>
           </div>

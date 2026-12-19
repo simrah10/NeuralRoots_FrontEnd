@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { Link, NavLink } from 'react-router-dom';
-import { Sprout, Home, Scale, Award, Sparkles, Menu, X, Globe } from 'lucide-react';
+import { Sprout, Home, Scale, MapPin, Award, Sparkles, Menu, X, Globe } from 'lucide-react';
 import { useI18n } from '../context/I18nContext';
 
 const NAV_ITEMS = [
   { labelKey: 'nav.home', shortKey: 'nav.homeShort', to: '/', icon: Home },
   { labelKey: 'nav.sell', shortKey: 'nav.sellShort', to: '/crop-details', icon: Sprout },
   { labelKey: 'nav.compare', shortKey: 'nav.compareShort', to: '/compare', icon: Scale },
+  { labelKey: 'nav.map', shortKey: 'nav.mapShort', to: '/mandi-map', icon: MapPin },
   { labelKey: 'nav.recommendation', shortKey: 'nav.recommendationShort', to: '/recommendation', icon: Award },
   { labelKey: 'nav.assistant', shortKey: 'nav.assistantShort', to: '/assistant', icon: Sparkles },
 ];

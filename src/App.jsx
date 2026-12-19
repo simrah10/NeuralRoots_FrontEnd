@@ -12,6 +12,7 @@ import MarketComparisonPage from './pages/MarketComparisonPage';
 import RecommendationPage from './pages/RecommendationPage';
 import SimulatorPage from './pages/SimulatorPage';
 import AssistantPage from './pages/AssistantPage';
+import MandiMapPage from './pages/MandiMapPage';
 import { EmptyState } from './components/EmptyState';
 
 function NotFoundPage() {
@@ -50,6 +51,7 @@ export default function App() {
                   <Route path="/dashboard" element={<DashboardPage />} />
                   <Route path="/crop-details" element={<CropDetailsPage />} />
                   <Route path="/compare" element={<MarketComparisonPage />} />
+                  <Route path="/mandi-map" element={<MandiMapPage />} />
                   <Route path="/recommendation" element={<RecommendationPage />} />
                   <Route path="/assistant" element={<AssistantPage />} />
                   <Route path="/simulator" element={<SimulatorPage />} />
