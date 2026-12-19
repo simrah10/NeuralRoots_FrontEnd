@@ -23,6 +23,11 @@ import { EmptyState } from '../components/EmptyState';
 import MarketPriceDisplay from '../components/MarketPriceDisplay';
 import { resolveMarketPrice } from '../services/marketPriceService';
 import { formatCurrency, formatQuantity } from '../utils/formatters';
+import {
+  resolveDistanceAndTransport,
+  formatDistanceKm,
+  formatTransportCost,
+} from '../utils/distanceTransport';
 
 const TIP_KEYS = ['tip1', 'tip2', 'tip3', 'tip4'];
 
@@ -288,7 +293,12 @@ export default function DashboardPage() {
                 />
               ) : (
                 <div className="flex-col gap-3">
-                  {recentComparisons.slice(0, 4).map((entry) => (
+                  {recentComparisons.slice(0, 4).map((entry) => {
+                    const dt = resolveDistanceAndTransport({
+                      market: { name: entry.bestMarketName, market: entry.bestMarketName },
+                      farmerLocation: entry.location || cropInput?.location || '',
+                    });
+                    return (
                     <div key={entry.id} className="comparison-history-item">
                       <div>
                         <div className="flex items-center gap-2 flex-wrap">
@@ -301,6 +311,9 @@ export default function DashboardPage() {
                         <div className="flex items-center gap-3 text-xs text-light mt-1 flex-wrap">
                           <span className="flex items-center gap-1">
                             <MapPin size={12} /> {entry.bestMarketName}
+                          </span>
+                          <span className="tabular-nums">
+                            {formatDistanceKm(dt.distanceKm)} • {formatTransportCost(dt.transportCost)}
                           </span>
                           <span className="flex items-center gap-1">
                             <Clock size={12} /> {entry.dateLabel}
@@ -324,7 +337,8 @@ export default function DashboardPage() {
                         </button>
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </section>

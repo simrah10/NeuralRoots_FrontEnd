@@ -18,6 +18,7 @@ import {
   normalizeMandiKey,
 } from './mandiLocationsData.js';
 import { calculateMarketBreakdown } from '../utils/calculations.js';
+import { resolveDistanceAndTransport } from '../utils/distanceTransport.js';
 import {
   DEMO_PRICE_TOOLTIP,
   generateDeterministicDemoPrice,
@@ -217,7 +218,7 @@ function buildDemoMarketRecord(entry, cropInput, cropObj, waitDays) {
     state: entry.state,
     location: `${entry.district}, ${entry.state}`,
     type: entry.market.toLowerCase().endsWith('apmc') ? 'Regional APMC' : null,
-    distanceKm: null, // never invent distances
+    distanceKm: null,
     transportPerKmPerQuintal: 0,
     transportBaseFee: 0,
     loadingPerQuintal,
@@ -227,16 +228,29 @@ function buildDemoMarketRecord(entry, cropInput, cropObj, waitDays) {
     highlights: [],
   };
 
-  const breakdown = calculateMarketBreakdown(syntheticMarket, cropInput, {
-    waitDays,
-    overridePricePerQuintal: demo.pricePerQuintal,
-    overrideTransportCost: 0, // exclude unverified transport from arithmetic; exposed as null below
+  const { distanceKm, transportCost } = resolveDistanceAndTransport({
+    market: {
+      ...syntheticMarket,
+      latitude: entry.latitude,
+      longitude: entry.longitude,
+    },
+    farmerLocation: cropInput?.location || '',
   });
+
+  const breakdown = calculateMarketBreakdown(
+    { ...syntheticMarket, distanceKm },
+    cropInput,
+    {
+      waitDays,
+      overridePricePerQuintal: demo.pricePerQuintal,
+      overrideTransportCost: transportCost,
+    }
+  );
 
   return {
     ...breakdown,
-    distanceKm: null, // never invent/display fake km distance
-    transportCost: null, // never invent/display fake transport cost
+    distanceKm,
+    transportCost,
     commodity: demo.cropName,
     commodityNormalized: demo.cropName,
     latitude: entry.latitude,
@@ -275,8 +289,14 @@ export function buildCompareMarketsWithDemoFallback({
     if (!isVerifiedActualMarket(market)) continue;
     const key = makeMandiKey(market.state, market.district, market.market || market.name);
     const enriched = attachPublishedCoordinates(market);
+    const { distanceKm, transportCost } = resolveDistanceAndTransport({
+      market: enriched,
+      farmerLocation: cropInput?.location || '',
+    });
     actualRows.push({
       ...enriched,
+      distanceKm,
+      transportCost,
       priceType: 'actual',
       isDemoPrice: false,
     });

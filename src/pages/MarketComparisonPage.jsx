@@ -7,6 +7,11 @@ import { MARKET_TYPES } from '../data/marketsData';
 import { findPublishedCoordinates } from '../data/mandiLocationsData';
 import { buildCompareMarketsWithDemoFallback } from '../data/mockMandiPrices';
 import { formatCurrency } from '../utils/formatters';
+import {
+  resolveDistanceAndTransport,
+  formatDistanceKm,
+  formatTransportCost,
+} from '../utils/distanceTransport';
 import { api } from '../services/api';
 import JourneySteps from '../components/JourneySteps';
 import ActiveCropBar from '../components/ActiveCropBar';
@@ -417,7 +422,10 @@ export default function MarketComparisonPage() {
                       m.isActualPrice === true &&
                       m.isDemoFallback !== true &&
                       String(m.priceType || '').toLowerCase() !== 'demo';
-                    const dist = toFiniteNumber(m.distanceKm);
+                    const { distanceKm, transportCost } = resolveDistanceAndTransport({
+                      market: m,
+                      farmerLocation: cropInput?.location || '',
+                    });
                     return (
                       <tr key={m.id} className={isBest ? 'row-best' : ''}>
                         <td>
@@ -450,7 +458,7 @@ export default function MarketComparisonPage() {
                             </Link>
                           </div>
                         </td>
-                        <td className="tabular-nums">{dist !== null && dist > 0 ? `${dist} km` : '—'}</td>
+                        <td className="tabular-nums">{formatDistanceKm(distanceKm)}</td>
                         <td className="tabular-nums font-semibold">
                           <MarketPriceDisplay
                             pricePerQuintal={m.pricePerQuintal}
@@ -460,11 +468,7 @@ export default function MarketComparisonPage() {
                             size="sm"
                           />
                         </td>
-                        <td className="tabular-nums">
-                          {typeof m.transportCost === 'number' && Number.isFinite(m.transportCost)
-                            ? `-${formatCurrency(m.transportCost)}`
-                            : '—'}
-                        </td>
+                        <td className="tabular-nums">-{formatTransportCost(transportCost)}</td>
                         <td className="tabular-nums">
                           -
                           {formatCurrency(

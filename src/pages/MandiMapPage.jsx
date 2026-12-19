@@ -28,11 +28,15 @@ import {
   hasValidCoordinates,
   getMarketCoordinates,
   getGoogleMapsDirectionsUrl,
-  calculateHaversineKm,
   attachPublishedCoordinates,
   getDirectoryMandis,
   normalizeMandiKey,
 } from '../data/mandiLocationsData';
+import {
+  resolveDistanceAndTransport,
+  formatDistanceKm,
+  formatTransportCost,
+} from '../utils/distanceTransport';
 import SampleDataBanner from '../components/SampleDataBanner';
 import ListenButton from '../components/ListenButton';
 import MarketPriceDisplay from '../components/MarketPriceDisplay';
@@ -230,24 +234,24 @@ export default function MandiMapPage() {
     [markets, selectedMarketId, mappedMarkets, unmappedMarkets]
   );
 
+  const getMarketDistanceTransport = useCallback(
+    (market) =>
+      resolveDistanceAndTransport({
+        market,
+        farmerLocation: cropInput?.location || '',
+        referenceCoords,
+      }),
+    [cropInput?.location, referenceCoords]
+  );
+
   const getReliableDistanceValue = useCallback(
-    (market) => {
-      const mCoords = getMarketCoordinates(market);
-      if (referenceCoords && mCoords) {
-        const km = calculateHaversineKm(referenceCoords, mCoords);
-        if (km !== null) return t('mandiMap.distanceEst', { km });
-      }
-      if (typeof market?.distanceKm === 'number' && Number.isFinite(market.distanceKm) && market.distanceKm > 0) {
-        return t('mandiMap.distanceEst', { km: market.distanceKm });
-      }
-      return null;
-    },
-    [referenceCoords, t]
+    (market) => formatDistanceKm(getMarketDistanceTransport(market).distanceKm),
+    [getMarketDistanceTransport]
   );
 
   const getReliableDistance = useCallback(
-    (market) => getReliableDistanceValue(market) || t('mandiMap.distanceNotAvailable'),
-    [getReliableDistanceValue, t]
+    (market) => getReliableDistanceValue(market),
+    [getReliableDistanceValue]
   );
 
   const formatMarketType = useCallback(
@@ -353,7 +357,9 @@ export default function MandiMapPage() {
       const priceText = hasAnyPrice
         ? `${formatCurrency(market.pricePerQuintal)} ${t('priceFallback.perQuintal')}`
         : '';
-      const distText = getReliableDistance(market);
+      const dt = getMarketDistanceTransport(market);
+      const distText = formatDistanceKm(dt.distanceKm);
+      const transportText = formatTransportCost(dt.transportCost);
       const dirUrl = getGoogleMapsDirectionsUrl(market, selectedState, selectedDistrict);
       const stateText = market.state || selectedState || t('common.notSpecified');
       const districtText = market.district || selectedDistrict || t('common.notSpecified');
@@ -372,7 +378,8 @@ export default function MandiMapPage() {
           <div style="font-size:0.8rem;color:#526158;"><strong>${escapeHtml(t('mandiMap.districtField'))}:</strong> ${escapeHtml(districtText)}</div>
           ${cropName ? `<div style="font-size:0.8rem;color:#526158;"><strong>${escapeHtml(t('mandiMap.cropField'))}:</strong> ${escapeHtml(cropName)}</div>` : ''}
           ${hasAnyPrice ? `<div style="font-size:0.8rem;color:#26332C;"><strong>${escapeHtml(t('mandiMap.priceField'))}:</strong> ${escapeHtml(priceText)}${hasLivePrice ? '' : ` <span style="color:#7D5A0B;font-size:0.72rem;">(${escapeHtml(t('priceFallback.demoBadge'))})</span>`}</div>` : ''}
-          ${distText !== t('mandiMap.distanceNotAvailable') ? `<div style="font-size:0.8rem;color:#526158;"><strong>${escapeHtml(t('mandiMap.distanceField'))}:</strong> ${escapeHtml(distText)}</div>` : ''}
+          ${distText ? `<div style="font-size:0.8rem;color:#526158;"><strong>${escapeHtml(t('mandiMap.distanceField'))}:</strong> ${escapeHtml(distText)}</div>` : ''}
+          ${transportText ? `<div style="font-size:0.8rem;color:#526158;"><strong>${escapeHtml(t('recommendation.transport'))}:</strong> ${escapeHtml(transportText)}</div>` : ''}
           ${sourceHtml}
           <a href="${escapeHtml(dirUrl)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;margin-top:8px;padding:5px 10px;border-radius:6px;background:#174D36;color:#FFFFFF;font-size:0.78rem;font-weight:600;text-decoration:none;">
             ${escapeHtml(t('mandiMap.getDirections'))}
@@ -741,6 +748,12 @@ export default function MandiMapPage() {
                       {getReliableDistance(selectedMarket)}
                     </span>
                   </div>
+                  <div className="summary-row">
+                    <span className="text-muted">{t('recommendation.transport')}</span>
+                    <span className="font-semibold text-charcoal tabular-nums">
+                      {formatTransportCost(getMarketDistanceTransport(selectedMarket).transportCost)}
+                    </span>
+                  </div>
                   {selectedMarket.priceDateDisplay && (
                     <div className="summary-row">
                       <span className="text-muted">{t('mandiMap.priceDateField')}</span>
@@ -825,7 +838,9 @@ export default function MandiMapPage() {
                   const hasLivePrice =
                     isLive && typeof m.pricePerQuintal === 'number' && m.pricePerQuintal > 0;
                   const hasNetProceeds = isLive && typeof m.netProceeds === 'number';
-                  const reliableDist = isLive ? getReliableDistanceValue(m) : null;
+                  const dt = getMarketDistanceTransport(m);
+                  const distText = formatDistanceKm(dt.distanceKm);
+                  const transportText = formatTransportCost(dt.transportCost);
 
                   return (
                     <article
@@ -863,9 +878,11 @@ export default function MandiMapPage() {
 
                       <div className="mandi-mapped-card-meta">
                         {locationText && <div>{locationText}</div>}
-                        {isLive && (cropName || reliableDist) && (
-                          <div>{[cropName, reliableDist].filter(Boolean).join(' • ')}</div>
-                        )}
+                        <div>
+                          {[isLive ? cropName : '', distText, transportText]
+                            .filter(Boolean)
+                            .join(' • ')}
+                        </div>
                         {hasNetProceeds && (
                           <div>
                             {t('mandiMap.netProceedsField')}:{' '}
@@ -969,6 +986,8 @@ export default function MandiMapPage() {
                             : ''}
                           {' • '}
                           {getReliableDistance(m)}
+                          {' • '}
+                          {formatTransportCost(getMarketDistanceTransport(m).transportCost)}
                         </div>
                       </div>
                       <div className="flex items-center gap-3 flex-wrap">

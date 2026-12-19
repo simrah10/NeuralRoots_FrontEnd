@@ -5,9 +5,16 @@ import MarketPriceDisplay from './MarketPriceDisplay';
 import { useI18n } from '../context/I18nContext';
 import { formatCurrency } from '../utils/formatters';
 import { hasValidCoordinates } from '../data/mandiLocationsData';
+import {
+  resolveDistanceAndTransport,
+  formatDistanceKm,
+  formatTransportCost,
+} from '../utils/distanceTransport';
+import { useApp } from '../context/AppContext';
 
 export default function MarketCard({ market, isBest, isRunnerUp }) {
   const { t } = useI18n();
+  const { cropInput } = useApp();
   const rankClass = isBest ? 'rank-1' : isRunnerUp ? 'rank-2' : '';
   const marketTypeLabel = t(`marketTypes.${market.type}`) !== `marketTypes.${market.type}`
     ? t(`marketTypes.${market.type}`)
@@ -20,8 +27,11 @@ export default function MarketCard({ market, isBest, isRunnerUp }) {
     String(market.priceType || '').toLowerCase() === 'demo' ||
     market.isDemoPrice === true ||
     !isActual;
-  const hasDistance =
-    typeof market.distanceKm === 'number' && Number.isFinite(market.distanceKm) && market.distanceKm > 0;
+  const { distanceKm, transportCost } = resolveDistanceAndTransport({
+    market,
+    farmerLocation: cropInput?.location || '',
+  });
+  const hasDistance = Number.isFinite(distanceKm) && distanceKm > 0;
   const hasPricePerKg =
     typeof market.pricePerKg === 'number' && Number.isFinite(market.pricePerKg) && market.pricePerKg > 0;
   const hasMapCoords = hasValidCoordinates(market);
@@ -79,7 +89,7 @@ export default function MarketCard({ market, isBest, isRunnerUp }) {
                 <MapPin size={14} className="text-emerald" />
                 {locationLabel}
                 {locationLabel && hasDistance ? ' • ' : ''}
-                {hasDistance && <strong>{t('common.kmAway', { km: market.distanceKm })}</strong>}
+                {hasDistance && <strong>{formatDistanceKm(distanceKm)}</strong>}
               </span>
             )}
             {market.paymentSpeed && (
@@ -170,9 +180,7 @@ export default function MarketCard({ market, isBest, isRunnerUp }) {
             <Tooltip text={t('terms.transportCost')} />
           </span>
           <span className="expense-item-val tabular-nums">
-            {typeof market.transportCost === 'number' && Number.isFinite(market.transportCost)
-              ? `-${formatCurrency(market.transportCost)}`
-              : '—'}
+            -{formatTransportCost(transportCost)}
           </span>
         </div>
         <div className="expense-item">

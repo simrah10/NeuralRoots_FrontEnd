@@ -15,6 +15,11 @@ import { useApp } from '../context/AppContext';
 import { useI18n } from '../context/I18nContext';
 import { api } from '../services/api';
 import { formatCurrency, formatQuantity, formatSignedCurrency } from '../utils/formatters';
+import {
+  resolveDistanceAndTransport,
+  formatDistanceKm,
+  formatTransportCost,
+} from '../utils/distanceTransport';
 import JourneySteps from '../components/JourneySteps';
 import ActiveCropBar from '../components/ActiveCropBar';
 import SampleDataBanner from '../components/SampleDataBanner';
@@ -169,25 +174,28 @@ export default function RecommendationPage() {
     advice: `${decisionHeadline}. ${decisionReason}`,
   });
 
+  const bestDT = resolveDistanceAndTransport({
+    market: bestMarket,
+    farmerLocation: cropInput?.location || '',
+  });
+  const runnerUpDT = runnerUpMarket
+    ? resolveDistanceAndTransport({
+        market: runnerUpMarket,
+        farmerLocation: cropInput?.location || '',
+      })
+    : null;
+
   const totalLoadAndFees =
     (Number(bestMarket.loadingCost) || 0) +
     (Number(bestMarket.unloadingCost) || 0) +
     (Number(bestMarket.marketFees) || 0);
-  const revenueSpeech =
-    typeof bestMarket.transportCost === 'number' && Number.isFinite(bestMarket.transportCost)
-      ? t('recommendation.revenueSpeech', {
-          market: bestMarket.name,
-          gross: formatCurrency(bestMarket.grossRevenue),
-          transport: formatCurrency(bestMarket.transportCost),
-          fees: formatCurrency(totalLoadAndFees),
-          net: formatCurrency(bestMarket.netProceeds),
-        })
-      : t('recommendation.revenueSpeechNoTransport', {
-          market: bestMarket.name,
-          gross: formatCurrency(bestMarket.grossRevenue),
-          fees: formatCurrency(totalLoadAndFees),
-          net: formatCurrency(bestMarket.netProceeds),
-        });
+  const revenueSpeech = t('recommendation.revenueSpeech', {
+    market: bestMarket.name,
+    gross: formatCurrency(bestMarket.grossRevenue),
+    transport: formatTransportCost(bestDT.transportCost),
+    fees: formatCurrency(totalLoadAndFees),
+    net: formatCurrency(bestMarket.netProceeds),
+  });
 
   const risksSpeech = localizedRisks.map((r) => `${r.title}. ${r.detail}`).join(' ');
 
@@ -196,23 +204,15 @@ export default function RecommendationPage() {
     bestMarket.isActualPrice === true &&
     bestMarket.isDemoFallback !== true &&
     String(bestMarket.priceType || '').toLowerCase() !== 'demo';
-  const bestHasDistance =
-    typeof bestMarket.distanceKm === 'number' &&
-    Number.isFinite(bestMarket.distanceKm) &&
-    bestMarket.distanceKm > 0;
-
-  const hasTransport =
-    typeof bestMarket.transportCost === 'number' && Number.isFinite(bestMarket.transportCost);
+  const bestHasDistance = Number.isFinite(bestDT.distanceKm) && bestDT.distanceKm > 0;
+  const hasTransport = Number.isFinite(bestDT.transportCost) && bestDT.transportCost >= 0;
   const runnerUpIsActual =
     Boolean(runnerUpMarket) &&
     runnerUpMarket.isActualPrice === true &&
     runnerUpMarket.isDemoFallback !== true &&
     String(runnerUpMarket.priceType || '').toLowerCase() !== 'demo';
   const runnerUpHasDistance =
-    Boolean(runnerUpMarket) &&
-    typeof runnerUpMarket.distanceKm === 'number' &&
-    Number.isFinite(runnerUpMarket.distanceKm) &&
-    runnerUpMarket.distanceKm > 0;
+    Boolean(runnerUpDT) && Number.isFinite(runnerUpDT.distanceKm) && runnerUpDT.distanceKm > 0;
   const anyDemoPrice = !bestIsActual || (Boolean(runnerUpMarket) && !runnerUpIsActual);
   const mapParams = new URLSearchParams();
   if (bestMarket.state) mapParams.set('state', bestMarket.state);
@@ -287,7 +287,7 @@ export default function RecommendationPage() {
                 <h2 style={{ fontSize: 'clamp(1.6rem, 3vw, 2.15rem)' }}>{bestMarket.name}</h2>
                 <p className="flex items-center gap-2 text-sm mt-1">
                   <MapPin size={15} /> {bestLocationLabel}
-                  {bestHasDistance ? ` • ${bestMarket.distanceKm} km` : ''}
+                  {bestHasDistance ? ` • ${formatDistanceKm(bestDT.distanceKm)}` : ''}
                 </p>
 
                 <div className="mt-6">
@@ -393,7 +393,7 @@ export default function RecommendationPage() {
                       <div className="text-xs text-muted mt-1">
                         {[
                           [runnerUpMarket.district, runnerUpMarket.state].filter(Boolean).join(', '),
-                          runnerUpHasDistance ? t('common.kmAway', { km: runnerUpMarket.distanceKm }) : null,
+                          runnerUpHasDistance ? formatDistanceKm(runnerUpDT.distanceKm) : null,
                           runnerUpMarket.type
                             ? t(`marketTypes.${runnerUpMarket.type}`) !== `marketTypes.${runnerUpMarket.type}`
                               ? t(`marketTypes.${runnerUpMarket.type}`)
@@ -575,7 +575,10 @@ export default function RecommendationPage() {
                 </div>
                 <ListenButton id="rec-revenue" text={revenueSpeech} compact />
               </div>
-              <RevenueBreakdownChart breakdown={bestMarket} height={250} />
+              <RevenueBreakdownChart
+                breakdown={{ ...bestMarket, transportCost: bestDT.transportCost }}
+                height={250}
+              />
               <div className="divider" />
               <div className="expense-grid">
                 <div className="expense-item">
@@ -585,7 +588,7 @@ export default function RecommendationPage() {
                 <div className="expense-item">
                   <span className="expense-item-label">{t('recommendation.transport')}</span>
                   <span className="expense-item-val tabular-nums">
-                    {hasTransport ? `-${formatCurrency(bestMarket.transportCost)}` : '—'}
+                    -{formatTransportCost(bestDT.transportCost)}
                   </span>
                 </div>
                 <div className="expense-item">
@@ -618,7 +621,7 @@ export default function RecommendationPage() {
                     <strong>{t('recommendation.why1Title')}</strong>{' '}
                     {hasTransport
                       ? t('recommendation.why1Body', {
-                          transport: formatCurrency(bestMarket.transportCost),
+                          transport: formatTransportCost(bestDT.transportCost),
                           loading: formatCurrency(bestMarket.loadingCost),
                           fees: formatCurrency(bestMarket.marketFees),
                         })
@@ -634,7 +637,7 @@ export default function RecommendationPage() {
                     <p className="text-sm">
                       <strong>{t('recommendation.why2Title')}</strong>{' '}
                       {t('recommendation.why2Body', {
-                        km: bestMarket.distanceKm,
+                        km: bestDT.distanceKm,
                         demand: String(bestMarket.demandLevel).toLowerCase(),
                       })}
                     </p>
