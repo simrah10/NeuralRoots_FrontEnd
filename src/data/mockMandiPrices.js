@@ -203,8 +203,16 @@ function isVerifiedActualMarket(market) {
 }
 
 function buildDemoMarketRecord(entry, cropInput, cropObj, waitDays) {
-  const demo = getMockMandiPrice(entry, cropInput?.cropId || cropObj?.id, cropObj);
-  if (!demo) return null;
+  const demoRecord = generateDeterministicDemoPrice({
+    crop: cropInput?.cropId || cropObj?.id || 'wheat',
+    variety: cropInput?.variety || '',
+    state: entry.state,
+    district: entry.district,
+    market: entry.market,
+    referencePrice: cropObj?.referencePricePerQuintal ?? null,
+    typicalRange: cropObj?.typicalRange ?? null,
+  });
+  if (!demoRecord) return null;
 
   const hash = stableHash(`meta||${entry.state}||${entry.district}||${entry.market}`);
   const marketFeeRate = 0.015 + (hash % 3) * 0.0025; // 1.5%, 1.75%, or 2.0%
@@ -242,7 +250,7 @@ function buildDemoMarketRecord(entry, cropInput, cropObj, waitDays) {
     cropInput,
     {
       waitDays,
-      overridePricePerQuintal: demo.pricePerQuintal,
+      overridePricePerQuintal: demoRecord.pricePerQuintal,
       overrideTransportCost: transportCost,
     }
   );
@@ -251,14 +259,23 @@ function buildDemoMarketRecord(entry, cropInput, cropObj, waitDays) {
     ...breakdown,
     distanceKm,
     transportCost,
-    commodity: demo.cropName,
-    commodityNormalized: demo.cropName,
+    commodity: demoRecord.crop,
+    commodityNormalized: demoRecord.crop,
+    variety: demoRecord.variety,
+    minPrice: demoRecord.minPrice,
+    maxPrice: demoRecord.maxPrice,
+    modalPrice: demoRecord.modalPrice,
+    availableQuantityQuintals: demoRecord.availableQuantityQuintals,
+    arrivalDate: demoRecord.arrivalDate,
+    priceDate: demoRecord.priceDate,
+    priceDateDisplay: demoRecord.priceDateDisplay,
     latitude: entry.latitude,
     longitude: entry.longitude,
     coordinateSource: entry.coordinateSource,
     coordinateSourceUrl: entry.coordinateSourceUrl,
     coordinateProvenance: entry.coordinateProvenance,
     priceType: 'demo',
+    dataSourceClassification: 'DEMO',
     isDemoPrice: true,
     isActualPrice: false,
     isDemoFallback: true,
@@ -289,15 +306,84 @@ export function buildCompareMarketsWithDemoFallback({
     if (!isVerifiedActualMarket(market)) continue;
     const key = makeMandiKey(market.state, market.district, market.market || market.name);
     const enriched = attachPublishedCoordinates(market);
+
+    const hadBackendTransport =
+      typeof enriched.transportCost === 'number' &&
+      Number.isFinite(enriched.transportCost) &&
+      enriched.transportCost >= 0;
+
     const { distanceKm, transportCost } = resolveDistanceAndTransport({
       market: enriched,
       farmerLocation: cropInput?.location || '',
     });
+
+    const numOrZero = (val) => {
+      const n = Number(val);
+      return Number.isFinite(n) && n >= 0 ? n : 0;
+    };
+
+    let totalExpenses = numOrZero(enriched.totalExpenses);
+    let netProceeds = Number.isFinite(Number(enriched.netProceeds))
+      ? Math.round(Number(enriched.netProceeds))
+      : 0;
+    let netPerQuintal = Number.isFinite(Number(enriched.netPerQuintal))
+      ? Math.round(Number(enriched.netPerQuintal))
+      : 0;
+    let expenseRatioPct = Number.isFinite(Number(enriched.expenseRatioPct))
+      ? Number(enriched.expenseRatioPct)
+      : 0;
+
+    // Incorporate resolved transportCost ONCE when backend omitted it (never double-count!)
+    if (!hadBackendTransport && transportCost > 0) {
+      const hasComponentBreakdown =
+        enriched.loadingCost !== undefined ||
+        enriched.marketFees !== undefined ||
+        enriched.storageCost !== undefined ||
+        enriched.spoilageLoss !== undefined;
+      const nonTransportExpenses = hasComponentBreakdown
+        ? Math.round(
+            numOrZero(enriched.loadingCost) +
+              numOrZero(enriched.unloadingCost) +
+              numOrZero(enriched.marketFees) +
+              numOrZero(enriched.storageCost) +
+              numOrZero(enriched.spoilageLoss) +
+              numOrZero(enriched.otherCosts)
+          )
+        : Math.round(totalExpenses);
+
+      const safeTransport = Math.round(numOrZero(transportCost));
+      totalExpenses = nonTransportExpenses + safeTransport;
+
+      const qtyQuintals =
+        typeof enriched.quantityQuintals === 'number' &&
+        Number.isFinite(enriched.quantityQuintals) &&
+        enriched.quantityQuintals > 0
+          ? enriched.quantityQuintals
+          : null;
+      const grossRevenue =
+        typeof enriched.grossRevenue === 'number' && Number.isFinite(enriched.grossRevenue)
+          ? Math.round(enriched.grossRevenue)
+          : qtyQuintals !== null
+          ? Math.round(Number(enriched.pricePerQuintal) * qtyQuintals)
+          : Math.round(netProceeds + nonTransportExpenses);
+
+      netProceeds = Math.round(grossRevenue - totalExpenses);
+      netPerQuintal =
+        qtyQuintals !== null ? Math.round(netProceeds / qtyQuintals) : netProceeds;
+      expenseRatioPct =
+        grossRevenue > 0 ? Number(((totalExpenses / grossRevenue) * 100).toFixed(1)) : 0;
+    }
+
     actualRows.push({
       ...enriched,
       distanceKm,
       transportCost,
+      totalExpenses,
+      netProceeds,
+      netPerQuintal,
+      expenseRatioPct,
       priceType: 'actual',
+      dataSourceClassification: 'REAL',
       isDemoPrice: false,
     });
     coveredKeys.add(key);

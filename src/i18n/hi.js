@@ -553,6 +553,7 @@ export default {
     qualifiedCount: 'असली भाव वाली {{count}} सत्यापित मंडियां',
     actualCount: '{{count}} असली भाव',
     demoCount: '{{count}} डेमो भाव',
+    priceSpread: 'भाव अंतर: {{amount}}',
     demoDisclaimer: 'डेमो भाव केवल प्रदर्शन (प्रोटोटाइप) के लिए अनुमानित हैं और असली लाइव मंडी भाव नहीं हैं।',
     tableDemoBadge: 'डेमो',
     tableActualBadge: 'असली',
@@ -846,8 +847,6 @@ export default {
   integration: {
     bannerActual: 'AGMARKNET मंडी डेटा जुड़ा है:',
     bannerActualCompact: 'आयात किए गए असली मंडी भाव दिखाए जा रहे हैं ({{date}})। किराया व शुल्क अनुमानित हैं।',
-    bannerDemoFallback: 'बैकएंड जुड़ा है (डेमो भाव):',
-    bannerDemoFallbackCompact: 'इस फसल/स्थान के लिए असली AGMARKNET रिकॉर्ड नहीं मिला। सत्यापित मंडियों पर डेमो भाव दिखाए जा रहे हैं।',
     mandiStatsTitle: 'AGMARKNET डेटा और डेटाबेस स्थिति',
     mandiStatsSubtitle: 'MongoDB Atlas और आयातित CSV से वास्तविक संख्या',
     statRecords: 'मंडी रिकॉर्ड',
@@ -881,6 +880,7 @@ export default {
     submittingToBackend: 'फसल जानकारी सहेजी जा रही है और मंडियों की तुलना हो रही है…',
     offlineSavedNotice: 'बैकएंड से संपर्क नहीं हुआ — सत्यापित मंडियों पर डेमो भाव से स्थानीय गणना की गई।',
     mandiVarietyGrade: 'किस्म: {{variety}} • ग्रेड: {{grade}}',
+    priceRangeLabel: 'न्यूनतम–अधिकतम सीमा',
   },
   priceFallback: {
     perQuintal: '/ क्विंटल',

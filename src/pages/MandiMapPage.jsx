@@ -154,14 +154,15 @@ export default function MandiMapPage() {
   }, [backendOnline]);
 
   // Fetch markets for selected state/district from unified GET /api/mandi/directory
-  // (merges 23 verified coordinates + 9 unmapped AP mandis + real AGMARKNET prices without inventing data)
+  // (merges 23 verified coordinates + 9 unmapped AP mandis + real AGMARKNET prices with deterministic fallback)
+  const mapCropId = activeCrop?.id || cropInput?.cropId || 'wheat';
   useEffect(() => {
     let cancelled = false;
     setLoadError(null);
     setReferenceCoords(null);
 
     const directoryEntries = getDirectoryMandis(selectedState, selectedDistrict).map((m) =>
-      enrichMarketWithPriceFallback(m, { crop: 'wheat' })
+      enrichMarketWithPriceFallback(m, { crop: mapCropId, variety: cropInput?.variety || '' })
     );
 
     const pickInitialId = (list) => {
@@ -187,6 +188,7 @@ export default function MandiMapPage() {
       .getMandiDirectory({
         state: selectedState,
         ...(selectedDistrict ? { district: selectedDistrict } : {}),
+        ...(mapCropId ? { crop: mapCropId } : {}),
         includeUnmapped: true,
         includeDemoFallback: true,
       })
@@ -194,7 +196,10 @@ export default function MandiMapPage() {
         if (cancelled) return;
         const rows = Array.isArray(res?.markets) ? res.markets : [];
         const enrichedRows = rows.map((m) =>
-          enrichMarketWithPriceFallback(attachPublishedCoordinates(m), { crop: 'wheat' })
+          enrichMarketWithPriceFallback(attachPublishedCoordinates(m), {
+            crop: mapCropId,
+            variety: cropInput?.variety || '',
+          })
         );
         const finalRows = enrichedRows.length > 0 ? enrichedRows : directoryEntries;
         const hasActual = finalRows.some((m) => m.isActualPrice === true && m.isDemoFallback !== true);
@@ -218,7 +223,7 @@ export default function MandiMapPage() {
     return () => {
       cancelled = true;
     };
-  }, [backendOnline, reloadTick, selectedDistrict, selectedState, t]);
+  }, [backendOnline, reloadTick, selectedDistrict, selectedState, mapCropId, cropInput?.variety, t]);
 
   const mappedMarkets = useMemo(
     () => markets.filter((m) => hasValidCoordinates(m)),
@@ -724,6 +729,17 @@ export default function MandiMapPage() {
                       size="sm"
                     />
                   </div>
+                  {typeof selectedMarket.minPrice === 'number' &&
+                    typeof selectedMarket.maxPrice === 'number' &&
+                    selectedMarket.minPrice > 0 &&
+                    selectedMarket.maxPrice > 0 && (
+                      <div className="summary-row">
+                        <span className="text-muted text-xs">{t('integration.priceRangeLabel')}</span>
+                        <span className="text-xs font-semibold text-charcoal tabular-nums">
+                          {formatCurrency(selectedMarket.minPrice)} – {formatCurrency(selectedMarket.maxPrice)}
+                        </span>
+                      </div>
+                    )}
                   {selectedIsLive &&
                     typeof selectedMarket.minPrice === 'number' &&
                     typeof selectedMarket.maxPrice === 'number' && (

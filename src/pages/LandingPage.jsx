@@ -17,6 +17,10 @@ import marketImage from '../assets/market-scene.jpg';
 import PriceTrendChart from '../components/PriceTrendChart';
 import { CROPS } from '../data/cropsData';
 import { formatCurrency } from '../utils/formatters';
+import {
+  generateDeterministicPriceHistory,
+  resolveMarketPrice,
+} from '../services/marketPriceService';
 import { useApp } from '../context/AppContext';
 import { useI18n } from '../context/I18nContext';
 
@@ -212,13 +216,34 @@ export default function LandingPage() {
                 <span className="badge badge-gold">{t('common.sampleEstimate')}</span>
                 <span className="font-bold text-forest tabular-nums">
                   {t('landing.todaySampleRate', {
-                    amount: formatCurrency(previewCrop.referencePricePerQuintal),
+                    amount: formatCurrency(
+                      resolveMarketPrice({
+                        crop: previewCrop?.id || previewCrop?.name || 'wheat',
+                        realPrice: previewCrop?.isActualPrice ? previewCrop.referencePricePerQuintal : null,
+                        isActual: previewCrop?.isActualPrice === true && previewCrop?.isDemoFallback !== true,
+                        referencePrice: previewCrop?.referencePricePerQuintal,
+                        typicalRange: previewCrop?.typicalRange,
+                      }).pricePerQuintal
+                    ),
                   })}
                 </span>
               </div>
             </div>
 
-            <PriceTrendChart data={previewCrop.priceHistory} cropName={previewCrop.name} height={280} />
+            <PriceTrendChart
+              data={
+                Array.isArray(previewCrop?.priceHistory) && previewCrop.priceHistory.length > 1
+                  ? previewCrop.priceHistory
+                  : generateDeterministicPriceHistory({
+                      crop: previewCrop?.id || previewCrop?.name || 'wheat',
+                      modalPrice: previewCrop?.referencePricePerQuintal,
+                      minBound: previewCrop?.typicalRange?.[0],
+                      maxBound: previewCrop?.typicalRange?.[1],
+                    })
+              }
+              cropName={previewCrop.name}
+              height={280}
+            />
 
             <div className="flex items-center justify-between gap-4 flex-wrap mt-6 pt-4" style={{ borderTop: '1px solid var(--color-border)' }}>
               <p className="text-sm text-muted" style={{ maxWidth: 660 }}>

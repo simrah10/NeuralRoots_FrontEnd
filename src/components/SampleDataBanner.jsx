@@ -20,9 +20,8 @@ export default function SampleDataBanner({ compact = false }) {
     headline = t('integration.bannerActual');
     body = t('integration.bannerActualCompact', { date: latestDate || 'AGMARKNET CSV' });
   } else if (backendOnline) {
-    if (compact) return null;
-    headline = t('integration.bannerDemoFallback');
-    body = t('banner.full');
+    // Suppress the demo-fallback header notification while preserving underlying fallback logic.
+    return null;
   }
 
   return (

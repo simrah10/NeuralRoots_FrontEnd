@@ -1,7 +1,7 @@
 /**
  * Centralized Frontend Market Price & Deterministic Demo Fallback Service.
  *
- * Strict priority:
+ * Canonical 1:1 mirror of backend `services/market_price_service.py`:
  * 1. Actual AGMARKNET / API / MongoDB mandi price.
  * 2. Crop reference / historical price anchor.
  * 3. Deterministic crop-aware (or generic) DEMO fallback in INR per quintal.
@@ -9,6 +9,8 @@
  * Guarantees:
  * - Never replaces a valid real price with a demo price.
  * - Never returns negative, zero, NaN, or invalid prices.
+ * - Internally consistent minPrice <= modalPrice <= maxPrice.
+ * - Deterministic arrivalDate, availableQuantityQuintals, and 14-day priceHistory.
  * - Deterministic for the same (crop, variety, state, district, market) tuple.
  */
 
@@ -20,35 +22,36 @@ export const DEMO_PRICE_TOOLTIP =
   'Illustrative demo estimate, not a verified live mandi price.';
 
 export const CROP_PRICE_BASELINES = {
-  wheat: { name: 'Wheat', ref: 2350, range: [2150, 2650] },
-  rice: { name: 'Rice (Paddy)', ref: 2750, range: [2200, 3400] },
-  paddy: { name: 'Rice (Paddy)', ref: 2750, range: [2200, 3400] },
-  tomato: { name: 'Tomato', ref: 1800, range: [1200, 2800] },
-  onion: { name: 'Onion', ref: 2100, range: [1400, 3200] },
-  potato: { name: 'Potato', ref: 1550, range: [1100, 2200] },
-  soybean: { name: 'Soybean', ref: 4650, range: [4200, 5200] },
-  cotton: { name: 'Cotton', ref: 7800, range: [6800, 9600] },
-  groundnut: { name: 'Groundnut', ref: 6500, range: [5800, 7600] },
-  maize: { name: 'Maize', ref: 2250, range: [1950, 2550] },
-  chilli: { name: 'Chilli', ref: 14200, range: [11500, 17500] },
-  'red-chilli': { name: 'Red Chilli', ref: 14200, range: [11500, 17500] },
-  gram: { name: 'Bengal Gram (Chana)', ref: 5900, range: [5200, 6800] },
-  chana: { name: 'Bengal Gram (Chana)', ref: 5900, range: [5200, 6800] },
-  tur: { name: 'Tur (Arhar)', ref: 8400, range: [7200, 9800] },
-  arhar: { name: 'Tur (Arhar)', ref: 8400, range: [7200, 9800] },
-  'red-gram': { name: 'Red Gram', ref: 8400, range: [7200, 9800] },
-  moong: { name: 'Moong (Green Gram)', ref: 7900, range: [7000, 8900] },
-  urad: { name: 'Urad (Black Gram)', ref: 7600, range: [6800, 8600] },
-  sugarcane: { name: 'Sugarcane', ref: 340, range: [310, 390] },
-  turmeric: { name: 'Turmeric', ref: 11800, range: [9500, 14500] },
-  banana: { name: 'Banana', ref: 1750, range: [1200, 2400] },
-  mango: { name: 'Mango', ref: 4500, range: [3200, 6500] },
-  mustard: { name: 'Mustard', ref: 5650, range: [5100, 6400] },
-  jowar: { name: 'Jowar (Sorghum)', ref: 3150, range: [2750, 3650] },
-  bajra: { name: 'Bajra (Pearl Millet)', ref: 2550, range: [2250, 2950] },
+  wheat: { name: 'Wheat', variety: 'Lokwan', ref: 2425, range: [2280, 2620] },
+  rice: { name: 'Rice (Paddy)', variety: 'Sona Masuri', ref: 2320, range: [2150, 2550] },
+  paddy: { name: 'Rice (Paddy)', variety: 'BPT 5204', ref: 2320, range: [2150, 2550] },
+  tomato: { name: 'Tomato', variety: 'Hybrid', ref: 2100, range: [1500, 2800] },
+  onion: { name: 'Onion', variety: 'Red', ref: 2680, range: [2300, 3200] },
+  potato: { name: 'Potato', variety: 'Jyoti', ref: 1740, range: [1520, 1980] },
+  soybean: { name: 'Soybean', variety: 'JS-335', ref: 4580, range: [4320, 4880] },
+  cotton: { name: 'Cotton', variety: 'Long Staple', ref: 7800, range: [6800, 9600] },
+  groundnut: { name: 'Groundnut', variety: 'Kadiri-6', ref: 6500, range: [5800, 7600] },
+  maize: { name: 'Maize', variety: 'Hybrid', ref: 2250, range: [1950, 2550] },
+  chilli: { name: 'Chilli', variety: 'Teja', ref: 14200, range: [11500, 17500] },
+  'red-chilli': { name: 'Red Chilli', variety: 'Guntur Teja', ref: 14200, range: [11500, 17500] },
+  gram: { name: 'Bengal Gram (Chana)', variety: 'Desi', ref: 5900, range: [5200, 6800] },
+  'bengal-gram': { name: 'Bengal Gram (Chana)', variety: 'Desi', ref: 5900, range: [5200, 6800] },
+  chana: { name: 'Bengal Gram (Chana)', variety: 'Desi', ref: 5900, range: [5200, 6800] },
+  tur: { name: 'Tur (Arhar)', variety: 'Red Gram', ref: 8400, range: [7200, 9800] },
+  arhar: { name: 'Tur (Arhar)', variety: 'Red Gram', ref: 8400, range: [7200, 9800] },
+  'red-gram': { name: 'Red Gram', variety: 'LRG-41', ref: 8400, range: [7200, 9800] },
+  moong: { name: 'Moong (Green Gram)', variety: 'Green Gram', ref: 7900, range: [7000, 8900] },
+  urad: { name: 'Urad (Black Gram)', variety: 'Black Gram', ref: 7600, range: [6800, 8600] },
+  sugarcane: { name: 'Sugarcane', variety: 'Co 86032', ref: 340, range: [310, 390] },
+  turmeric: { name: 'Turmeric', variety: 'Nizamabad Bulb', ref: 11800, range: [9500, 14500] },
+  banana: { name: 'Banana', variety: 'Grand Naine', ref: 1750, range: [1200, 2400] },
+  mango: { name: 'Mango', variety: 'Banganapalli', ref: 4500, range: [3200, 6500] },
+  mustard: { name: 'Mustard', variety: 'Yellow', ref: 5650, range: [5100, 6400] },
+  jowar: { name: 'Jowar (Sorghum)', variety: 'White', ref: 3150, range: [2750, 3650] },
+  bajra: { name: 'Bajra (Pearl Millet)', variety: 'Hybrid', ref: 2550, range: [2250, 2950] },
 };
 
-const GENERIC_BASELINE = { name: 'Commodity', ref: 2450, range: [2100, 2900] };
+const GENERIC_BASELINE = { name: 'Commodity', variety: 'Standard', ref: 2450, range: [2100, 2900] };
 
 const HUB_TIER_FACTOR = {
   'bowenpally market yard': 1.03,
@@ -87,8 +90,36 @@ function normalizeSlug(val) {
     .replace(/^-+|-+$/g, '');
 }
 
+function formatTodayIsoAndDisplay(offsetDays = 0) {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
+  const iso = d.toISOString().slice(0, 10);
+  const display = d.toLocaleDateString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+  return { iso, display };
+}
+
+function lookupBaselineMeta(crop) {
+  const slug = normalizeSlug(crop);
+  if (CROP_PRICE_BASELINES[slug]) return CROP_PRICE_BASELINES[slug];
+  for (const [key, val] of Object.entries(CROP_PRICE_BASELINES)) {
+    if (slug && (slug.includes(key) || key.includes(slug))) return val;
+  }
+  return null;
+}
+
 function resolveBaseline(crop, referencePrice, typicalRange) {
   const slug = normalizeSlug(crop);
+  const meta = lookupBaselineMeta(crop);
+  // Canonical CROP_PRICE_BASELINES entries take precedence so stale duplicated
+  // referencePricePerQuintal values cannot drift across views.
+  if (meta) {
+    return { ...meta, isGeneric: false };
+  }
+
   const staticCrop = CROPS.find(
     (c) => c.id === slug || normalizeSlug(c.name) === slug
   );
@@ -103,11 +134,19 @@ function resolveBaseline(crop, referencePrice, typicalRange) {
       Array.isArray(typicalRange) && safePositive(typicalRange[1]) !== null
         ? Number(typicalRange[1])
         : Math.round(safeRef * 1.12);
-    return { ref: safeRef, range: [minP, Math.max(minP + 10, maxP)], isGeneric: false };
+    return {
+      name: staticCrop?.name || String(crop || 'Commodity'),
+      variety: GENERIC_BASELINE.variety,
+      ref: safeRef,
+      range: [minP, Math.max(minP + 10, maxP)],
+      isGeneric: false,
+    };
   }
 
   if (staticCrop && safePositive(staticCrop.referencePricePerQuintal)) {
     return {
+      name: staticCrop.name,
+      variety: GENERIC_BASELINE.variety,
       ref: staticCrop.referencePricePerQuintal,
       range: staticCrop.typicalRange || [
         Math.round(staticCrop.referencePricePerQuintal * 0.9),
@@ -117,17 +156,55 @@ function resolveBaseline(crop, referencePrice, typicalRange) {
     };
   }
 
-  if (CROP_PRICE_BASELINES[slug]) {
-    return { ...CROP_PRICE_BASELINES[slug], isGeneric: false };
-  }
-
-  for (const [key, val] of Object.entries(CROP_PRICE_BASELINES)) {
-    if (slug && (slug.includes(key) || key.includes(slug))) {
-      return { ...val, isGeneric: false };
-    }
-  }
-
   return { ...GENERIC_BASELINE, isGeneric: true };
+}
+
+export function generateDeterministicPriceHistory({
+  crop = 'wheat',
+  modalPrice = null,
+  minBound = null,
+  maxBound = null,
+  state = '',
+  district = '',
+  market = '',
+} = {}) {
+  const resolved = resolveBaseline(crop, modalPrice, null);
+  const safeModal = Math.max(100, safePositive(modalPrice) ?? resolved.ref);
+  const lowB = Math.max(50, Math.min(safePositive(minBound) ?? resolved.range[0], safeModal * 0.88));
+  const highB = Math.max(safeModal * 1.12, safePositive(maxBound) ?? resolved.range[1]);
+  const seedBase = `hist||${normalizeMandiKey(state)}||${normalizeMandiKey(district)}||${normalizeMandiKey(market)}||${normalizeMandiKey(crop || 'generic')}`;
+
+  const offsets = [
+    [-14, 'Day -14', 'sample'],
+    [-10, 'Day -10', 'sample'],
+    [-7, 'Day -7', 'sample'],
+    [-3, 'Day -3', 'sample'],
+    [0, 'Today', 'sample'],
+    [3, '+3 Days', 'estimate'],
+    [7, '+7 Days', 'estimate'],
+    [14, '+14 Days', 'estimate'],
+  ];
+
+  return offsets.map(([dayOffset, day, type]) => {
+    let price;
+    if (dayOffset === 0) {
+      price = Math.round(safeModal / 10) * 10;
+    } else {
+      const h = stableHash(`${seedBase}||${dayOffset}`);
+      const wave = ((h % 101) - 50) / 1000;
+      const rounded = Math.round((safeModal * (1 + wave)) / 10) * 10;
+      price = Math.min(highB, Math.max(lowB, rounded));
+    }
+    price = Math.max(100, Math.round(price));
+    return {
+      day,
+      date: formatTodayIsoAndDisplay(dayOffset).iso,
+      price,
+      modalPrice: price,
+      type,
+      dataSourceClassification: 'DEMO',
+    };
+  });
 }
 
 export function generateDeterministicDemoPrice({
@@ -173,19 +250,38 @@ export function generateDeterministicDemoPrice({
   const clamped = Math.min(maxP, Math.max(minP, rounded));
   const pricePerQuintal = Math.max(100, clamped);
 
+  const bandLow = 0.03 + (((hash >>> 4) % 51) / 1000);
+  const bandHigh = 0.03 + (((hash >>> 9) % 51) / 1000);
+  const minPrice = Math.max(100, Math.min(pricePerQuintal, Math.round((pricePerQuintal * (1 - bandLow)) / 10) * 10));
+  const maxPrice = Math.max(pricePerQuintal, Math.round((pricePerQuintal * (1 + bandHigh)) / 10) * 10);
+  const availableQuantityQuintals = 80 + ((hash >>> 6) % 871);
+  const { iso: arrivalDate, display: priceDateDisplay } = formatTodayIsoAndDisplay(0);
+  const priceHistory = generateDeterministicPriceHistory({
+    crop,
+    modalPrice: pricePerQuintal,
+    minBound: minP,
+    maxBound: maxP,
+    state,
+    district,
+    market,
+  });
+
   return {
-    crop: String(crop || 'Commodity'),
+    crop: resolved.name || String(crop || 'Commodity'),
     cropId: normalizeSlug(crop || 'commodity') || 'commodity',
-    variety: variety || null,
+    variety: variety || resolved.variety || 'Standard',
     state: state || null,
     district: district || null,
     market: market || null,
     pricePerQuintal,
-    minPrice: null,
-    maxPrice: null,
-    modalPrice: null,
+    minPrice,
+    maxPrice,
+    modalPrice: pricePerQuintal,
+    availableQuantityQuintals,
+    priceHistory,
     priceUnit: PRICE_UNIT,
     priceType: 'DEMO',
+    dataSourceClassification: 'DEMO',
     isActualPrice: false,
     isDemoFallback: true,
     isDemoPrice: true,
@@ -194,8 +290,9 @@ export function generateDeterministicDemoPrice({
     source: resolved.isGeneric
       ? 'Generic Demo Estimate (Illustrative)'
       : 'Deterministic Demo Fallback',
-    priceDate: null,
-    priceDateDisplay: null,
+    arrivalDate,
+    priceDate: arrivalDate,
+    priceDateDisplay,
     generatedAt: new Date().toISOString(),
     disclaimer: DEMO_PRICE_TOOLTIP,
   };
@@ -236,6 +333,7 @@ export function resolveMarketPrice({
       pricePerQuintal: validReal,
       priceUnit: PRICE_UNIT,
       priceType: 'REAL',
+      dataSourceClassification: 'REAL',
       isActualPrice: true,
       isDemoFallback: false,
       isDemoPrice: false,
@@ -270,16 +368,18 @@ export function enrichMarketWithPriceFallback(
     return {
       ...marketObj,
       priceType: 'REAL',
+      dataSourceClassification: 'REAL',
       isActualPrice: true,
       isDemoFallback: false,
       isDemoPrice: false,
     };
   }
 
-  // If backend already attached a valid demo price, preserve it with normalized flags
   const existingDemo = safePositive(marketObj.pricePerQuintal);
   if (
     existingDemo !== null &&
+    safePositive(marketObj.minPrice) !== null &&
+    safePositive(marketObj.maxPrice) !== null &&
     (marketObj.isDemoFallback === true ||
       marketObj.isDemoPrice === true ||
       String(marketObj.priceType || '').toUpperCase() === 'DEMO')
@@ -287,7 +387,9 @@ export function enrichMarketWithPriceFallback(
     return {
       ...marketObj,
       pricePerQuintal: existingDemo,
+      modalPrice: safePositive(marketObj.modalPrice) ?? existingDemo,
       priceType: 'DEMO',
+      dataSourceClassification: 'DEMO',
       isActualPrice: false,
       isDemoFallback: true,
       isDemoPrice: true,
@@ -307,9 +409,18 @@ export function enrichMarketWithPriceFallback(
     ...marketObj,
     commodity: marketObj.commodity || demo.crop,
     commodityNormalized: marketObj.commodityNormalized || demo.crop,
+    variety: marketObj.variety || demo.variety,
     pricePerQuintal: demo.pricePerQuintal,
+    minPrice: demo.minPrice,
+    maxPrice: demo.maxPrice,
+    modalPrice: demo.modalPrice,
+    availableQuantityQuintals: demo.availableQuantityQuintals,
+    arrivalDate: demo.arrivalDate,
+    priceDate: demo.priceDate,
+    priceDateDisplay: demo.priceDateDisplay,
     priceUnit: PRICE_UNIT,
     priceType: 'DEMO',
+    dataSourceClassification: 'DEMO',
     isActualPrice: false,
     isDemoFallback: true,
     isDemoPrice: true,

@@ -322,7 +322,7 @@ export function AppProvider({ children }) {
       return { ok: true, data: res };
     } catch (err) {
       // Honest offline fallback using deterministic demo pricing on the 23 verified mapped mandis
-      setComparisonError(err?.message || 'Backend unavailable — showing local demo fallback.');
+      setComparisonError(err?.message || 'Unable to reach the server right now. Showing locally calculated market estimates.');
       const { markets: ranked } = buildCompareMarketsWithDemoFallback({
         actualMarkets: [],
         cropInput: newInput,

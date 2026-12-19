@@ -153,6 +153,13 @@ export default function MarketComparisonPage() {
   const bestMarket = combinedMarkets[0] || null;
   const bestId = bestMarket?.id;
   const runnerUpId = combinedMarkets[1]?.id;
+  const priceSpread = useMemo(() => {
+    const prices = combinedMarkets
+      .map((m) => toFiniteNumber(m.pricePerQuintal))
+      .filter((p) => p !== null && p > 0);
+    if (prices.length < 2) return 0;
+    return Math.round(Math.max(...prices) - Math.min(...prices));
+  }, [combinedMarkets]);
 
   const filteredAndSorted = useMemo(() => {
     const filtered =
@@ -353,6 +360,11 @@ export default function MarketComparisonPage() {
                 {demoMarkets.length > 0 && (
                   <span className="badge badge-gold">
                     {t('compare.demoCount', { count: demoMarkets.length })}
+                  </span>
+                )}
+                {priceSpread > 0 && (
+                  <span className="badge badge-neutral tabular-nums">
+                    {t('compare.priceSpread', { amount: formatCurrency(priceSpread) })}
                   </span>
                 )}
               </div>

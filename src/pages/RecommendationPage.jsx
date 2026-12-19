@@ -15,6 +15,7 @@ import { useApp } from '../context/AppContext';
 import { useI18n } from '../context/I18nContext';
 import { api } from '../services/api';
 import { formatCurrency, formatQuantity, formatSignedCurrency } from '../utils/formatters';
+import { generateDeterministicPriceHistory } from '../services/marketPriceService';
 import {
   resolveDistanceAndTransport,
   formatDistanceKm,
@@ -561,7 +562,23 @@ export default function RecommendationPage() {
                 )
               ) : (
                 <>
-                  <PriceTrendChart data={activeCrop.priceHistory} cropName={activeCrop.name} height={250} />
+                  <PriceTrendChart
+                    data={
+                      Array.isArray(activeCrop?.priceHistory) && activeCrop.priceHistory.length > 1
+                        ? activeCrop.priceHistory
+                        : generateDeterministicPriceHistory({
+                            crop: activeCrop?.id || activeCrop?.name || 'wheat',
+                            modalPrice: bestMarket?.pricePerQuintal ?? activeCrop?.referencePricePerQuintal,
+                            minBound: activeCrop?.typicalRange?.[0],
+                            maxBound: activeCrop?.typicalRange?.[1],
+                            state: bestMarket?.state,
+                            district: bestMarket?.district,
+                            market: bestMarket?.market || bestMarket?.name,
+                          })
+                    }
+                    cropName={activeCrop.name}
+                    height={250}
+                  />
                   <p className="text-xs text-light mt-3">{t('recommendation.trendFootnote')}</p>
                 </>
               )}

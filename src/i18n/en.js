@@ -553,6 +553,7 @@ export default {
     qualifiedCount: '{{count}} verified markets with actual prices',
     actualCount: '{{count}} actual price',
     demoCount: '{{count}} demo price',
+    priceSpread: 'Price spread: {{amount}}',
     demoDisclaimer: 'Demo prices are simulated for prototype demonstration and are not live market rates.',
     tableDemoBadge: 'Demo',
     tableActualBadge: 'Actual',
@@ -846,8 +847,6 @@ export default {
   integration: {
     bannerActual: 'Connected to AGMARKNET Mandi Data:',
     bannerActualCompact: 'Actual imported mandi prices shown ({{date}}). Transport & fees are estimates.',
-    bannerDemoFallback: 'Backend Connected (Demo Fallback):',
-    bannerDemoFallbackCompact: 'No matching AGMARKNET record for this crop/location. Showing deterministic demo prices on verified mapped mandis.',
     mandiStatsTitle: 'AGMARKNET Dataset & Database Status',
     mandiStatsSubtitle: 'Real counts from MongoDB Atlas and imported CSV records',
     statRecords: 'Mandi Records',
@@ -881,6 +880,7 @@ export default {
     submittingToBackend: 'Saving crop details and comparing markets…',
     offlineSavedNotice: 'Backend unreachable — calculated locally using deterministic demo prices on verified mapped mandis.',
     mandiVarietyGrade: 'Variety: {{variety}} • Grade: {{grade}}',
+    priceRangeLabel: 'Min–Max Range',
   },
   priceFallback: {
     perQuintal: '/ quintal',

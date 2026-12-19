@@ -21,7 +21,10 @@ import SampleDataBanner from '../components/SampleDataBanner';
 import ListenButton from '../components/ListenButton';
 import { EmptyState } from '../components/EmptyState';
 import MarketPriceDisplay from '../components/MarketPriceDisplay';
-import { resolveMarketPrice } from '../services/marketPriceService';
+import {
+  resolveMarketPrice,
+  generateDeterministicPriceHistory,
+} from '../services/marketPriceService';
 import { formatCurrency, formatQuantity } from '../utils/formatters';
 import {
   resolveDistanceAndTransport,
@@ -51,7 +54,16 @@ export default function DashboardPage() {
   const navigate = useNavigate();
 
   const chartCrop = availableCrops.find((c) => c.id === chartCropId) || availableCrops[0];
-  const hasChartHistory = Array.isArray(chartCrop?.priceHistory) && chartCrop.priceHistory.length > 1;
+  const chartHistory =
+    Array.isArray(chartCrop?.priceHistory) && chartCrop.priceHistory.length > 1
+      ? chartCrop.priceHistory
+      : generateDeterministicPriceHistory({
+          crop: chartCrop?.id || chartCrop?.name || 'wheat',
+          modalPrice: chartCrop?.referencePricePerQuintal,
+          minBound: chartCrop?.typicalRange?.[0],
+          maxBound: chartCrop?.typicalRange?.[1],
+        });
+  const hasChartHistory = chartHistory.length > 1;
   const dbCounts = dashboardSummary?.databaseCounts;
   const dirCounts = dashboardSummary?.directoryCounts;
 
@@ -262,7 +274,7 @@ export default function DashboardPage() {
                 </select>
               </div>
               {hasChartHistory ? (
-                <PriceTrendChart data={chartCrop.priceHistory} cropName={chartCrop.name} height={260} />
+                <PriceTrendChart data={chartHistory} cropName={chartCrop.name} height={260} />
               ) : (
                 <div className="field-help-box text-xs" style={{ minHeight: 160, display: 'flex', alignItems: 'center' }}>
                   {t('integration.noHistoryDesc')}

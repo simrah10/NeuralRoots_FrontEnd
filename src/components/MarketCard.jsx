@@ -115,7 +115,7 @@ export default function MarketCard({ market, isBest, isRunnerUp }) {
           {hasPricePerKg && (
             <div className="text-xs text-muted">{t('marketCard.approxPerKg', { price: market.pricePerKg })}</div>
           )}
-          {isActual && hasMinMax && (
+          {hasMinMax && (
             <div className="text-xs text-muted tabular-nums">
               {t('integration.priceRange', {
                 min: formatCurrency(market.minPrice),

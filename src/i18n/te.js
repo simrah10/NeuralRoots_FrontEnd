@@ -553,6 +553,7 @@ export default {
     qualifiedCount: 'అసలు ధర ఉన్న {{count}} ధృవీకరించిన మండీలు',
     actualCount: '{{count}} అసలు ధర',
     demoCount: '{{count}} డెమో ధర',
+    priceSpread: 'ధర వ్యత్యాసం: {{amount}}',
     demoDisclaimer: 'డెమో ధరలు ప్రోటోటైప్ చూపించడానికి మాత్రమే రూపొందించినవి; ఇవి లైవ్ మార్కెట్ ధరలు కావు.',
     tableDemoBadge: 'డెమో',
     tableActualBadge: 'అసలు',
@@ -846,8 +847,6 @@ export default {
   integration: {
     bannerActual: 'AGMARKNET మండి డేటా కనెక్ట్ అయింది:',
     bannerActualCompact: 'దిగుమతి చేసిన అసలు మండి ధరలు చూపబడుతున్నాయి ({{date}}). రవాణా & ఫీజులు అంచనాలు.',
-    bannerDemoFallback: 'బ్యాకెండ్ కనెక్ట్ అయింది (డెమో ధరలు):',
-    bannerDemoFallbackCompact: 'ఈ పంట/ప్రాంతానికి అసలు AGMARKNET రికార్డ్ లేదు. ధృవీకరించిన మండీలపై డెమో ధరలు చూపబడుతున్నాయి.',
     mandiStatsTitle: 'AGMARKNET డేటా & డేటాబేస్ స్థితి',
     mandiStatsSubtitle: 'MongoDB Atlas మరియు దిగుమతి చేసిన CSV నుండి వాస్తవ గణాంకాలు',
     statRecords: 'మండి రికార్డులు',
@@ -881,6 +880,7 @@ export default {
     submittingToBackend: 'పంట వివరాలు సేవ్ చేసి మండీలను పోలుస్తున్నాము…',
     offlineSavedNotice: 'బ్యాకెండ్ అందలేదు — ధృవీకరించిన మండీలపై డెమో ధరలతో స్థానికంగా లెక్కించబడింది.',
     mandiVarietyGrade: 'రకం: {{variety}} • గ్రేడ్: {{grade}}',
+    priceRangeLabel: 'కనిష్ట–గరిష్ట పరిధి',
   },
   priceFallback: {
     perQuintal: '/ క్వింటాల్',
