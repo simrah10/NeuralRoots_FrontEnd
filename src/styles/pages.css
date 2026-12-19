@@ -941,6 +941,102 @@
   line-height: 1;
 }
 
+.mandi-mapped-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr));
+  gap: var(--space-4);
+}
+
+.mandi-mapped-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1.5px solid var(--color-border);
+  border-left-width: 4px;
+  border-radius: var(--radius-md);
+  background-color: var(--color-white);
+  min-width: 0;
+  transition: border-color var(--transition), background-color var(--transition), box-shadow var(--transition);
+}
+
+.mandi-mapped-card.is-live {
+  border-left-color: var(--color-forest);
+  background-color: var(--color-white);
+}
+
+.mandi-mapped-card.is-directory {
+  border-left-color: #7EA88E;
+  background-color: var(--color-ivory);
+}
+
+.mandi-mapped-card:hover {
+  border-color: var(--color-emerald);
+  box-shadow: var(--shadow-sm);
+}
+
+.mandi-mapped-card.selected {
+  border-color: var(--color-forest);
+  background-color: var(--color-sage-soft);
+}
+
+.mandi-mapped-card-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.mandi-mapped-card-title {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  color: var(--color-forest);
+  font-weight: 700;
+  font-size: var(--text-base);
+  line-height: 1.3;
+}
+
+.mandi-mapped-card-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+  line-height: 1.4;
+}
+
+.mandi-mapped-source-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--color-forest);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.mandi-mapped-source-link:hover {
+  color: var(--color-emerald);
+}
+
+.mandi-mapped-card-price {
+  text-align: right;
+  flex-shrink: 0;
+}
+
+.mandi-mapped-card-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  margin-top: auto;
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--color-border);
+}
+
 .mandi-list-item {
   width: 100%;
   display: flex;

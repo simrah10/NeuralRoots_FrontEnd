@@ -14,6 +14,7 @@ import {
   CheckCircle2,
   Loader2,
   Sprout,
+  ExternalLink,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useI18n } from '../context/I18nContext';
@@ -250,7 +251,7 @@ export default function MandiMapPage() {
     [markets, selectedMarketId, mappedMarkets, unmappedMarkets]
   );
 
-  const getReliableDistance = useCallback(
+  const getReliableDistanceValue = useCallback(
     (market) => {
       const mCoords = getMarketCoordinates(market);
       if (referenceCoords && mCoords) {
@@ -260,9 +261,14 @@ export default function MandiMapPage() {
       if (typeof market?.distanceKm === 'number' && Number.isFinite(market.distanceKm) && market.distanceKm > 0) {
         return t('mandiMap.distanceEst', { km: market.distanceKm });
       }
-      return t('mandiMap.distanceNotAvailable');
+      return null;
     },
     [referenceCoords, t]
+  );
+
+  const getReliableDistance = useCallback(
+    (market) => getReliableDistanceValue(market) || t('mandiMap.distanceNotAvailable'),
+    [getReliableDistanceValue, t]
   );
 
   const formatMarketType = useCallback(
@@ -434,6 +440,25 @@ export default function MandiMapPage() {
     const coords = getMarketCoordinates(market);
     if (coords && mapInstanceRef.current) {
       mapInstanceRef.current.setView([coords.lat, coords.lng], 12, { animate: true });
+    }
+  }
+
+  function handleViewOnMap(market) {
+    setSelectedMarketId(market.id);
+    const map = mapInstanceRef.current;
+    const layer = markersLayerRef.current;
+    const coords = getMarketCoordinates(market);
+    if (!map || !coords) return;
+
+    mapContainerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+
+    const entry = markersByIdRef.current.get(market.id);
+    if (entry?.marker && layer && typeof layer.zoomToShowLayer === 'function') {
+      layer.zoomToShowLayer(entry.marker, () => {
+        entry.marker.openPopup();
+      });
+    } else {
+      map.setView([coords.lat, coords.lng], 13, { animate: true });
     }
   }
 
@@ -768,38 +793,108 @@ export default function MandiMapPage() {
                   <h2 className="card-title">{t('mandiMap.mappedSectionTitle')}</h2>
                   <p className="card-subtitle">{t('mandiMap.mappedSectionSubtitle')}</p>
                 </div>
+                <span className="badge badge-emerald">
+                  {t('mandiMap.verifiedCount', { count: mappedMarkets.length })}
+                </span>
               </div>
-              <div className="flex-col gap-3">
+              <div className="mandi-mapped-grid">
                 {mappedMarkets.map((m) => {
                   const isActive = m.id === selectedMarket?.id;
                   const isLive = m.isActualPrice === true && m.isDemoFallback !== true;
+                  const dirUrl = getGoogleMapsDirectionsUrl(m, selectedState, selectedDistrict);
+                  const districtText = m.district || (isLive ? selectedDistrict : '');
+                  const stateText = m.state || (isLive ? selectedState : '');
+                  const locationText = [districtText, stateText].filter(Boolean).join(', ');
+                  const cropName = isLive ? m.commodityNormalized || m.commodity || '' : '';
+                  const hasLivePrice =
+                    isLive && typeof m.pricePerQuintal === 'number' && m.pricePerQuintal > 0;
+                  const hasNetProceeds = isLive && typeof m.netProceeds === 'number';
+                  const reliableDist = isLive ? getReliableDistanceValue(m) : null;
+
                   return (
-                    <button
+                    <article
                       key={m.id}
-                      type="button"
-                      className={`mandi-list-item${isActive ? ' selected' : ''}`}
-                      onClick={() => handleSelectMarket(m)}
+                      className={`mandi-mapped-card ${isLive ? 'is-live' : 'is-directory'}${isActive ? ' selected' : ''}`}
                     >
-                      <div>
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <MapPin size={15} className="text-emerald" />
-                          <span className="font-semibold text-forest">{m.name}</span>
-                          <span className={`badge ${isLive ? 'badge-emerald' : 'badge-neutral'}`}>
-                            {isLive ? t('mandiMap.liveLabel') : t('mandiMap.dirOnlyBadge')}
-                          </span>
+                      <div className="mandi-mapped-card-header">
+                        <div style={{ minWidth: 0, flex: '1 1 160px' }}>
+                          <div className="mb-1">
+                            <span className={`badge ${isLive ? 'badge-emerald' : 'badge-neutral'}`}>
+                              {isLive ? t('mandiMap.liveLabel') : t('mandiMap.dirOnlyBadge')}
+                            </span>
+                          </div>
+                          <h3 className="mandi-mapped-card-title">
+                            <MapPin
+                              size={15}
+                              className={isLive ? 'text-forest' : 'text-emerald'}
+                              style={{ flexShrink: 0, marginTop: 2 }}
+                            />
+                            <span>{m.name}</span>
+                          </h3>
                         </div>
-                        <div className="text-xs text-muted mt-1">
-                          {m.district || selectedDistrict || m.location} • {getReliableDistance(m)}
-                        </div>
+
+                        {hasLivePrice && (
+                          <div className="mandi-mapped-card-price">
+                            <div className="font-bold text-forest tabular-nums">
+                              {formatCurrency(m.pricePerQuintal)}
+                            </div>
+                            <div className="text-xs text-muted">{t('common.perQtl')}</div>
+                          </div>
+                        )}
                       </div>
-                      <div className="text-right">
-                        <div className="font-bold text-forest tabular-nums">
-                          {typeof m.pricePerQuintal === 'number'
-                            ? `${formatCurrency(m.pricePerQuintal)} ${t('common.perQtl')}`
-                            : t('mandiMap.priceNotAvailable')}
-                        </div>
+
+                      <div className="mandi-mapped-card-meta">
+                        {locationText && <div>{locationText}</div>}
+                        {isLive && (cropName || reliableDist) && (
+                          <div>{[cropName, reliableDist].filter(Boolean).join(' • ')}</div>
+                        )}
+                        {hasNetProceeds && (
+                          <div>
+                            {t('mandiMap.netProceedsField')}:{' '}
+                            <strong className="text-forest tabular-nums">
+                              {formatCurrency(m.netProceeds)}
+                            </strong>
+                          </div>
+                        )}
+                        {isLive && m.priceDateDisplay && (
+                          <div>
+                            {t('mandiMap.priceDateField')}: {m.priceDateDisplay}
+                          </div>
+                        )}
+                        {m.coordinateSourceUrl && (
+                          <div>
+                            {t('mandiMap.coordSourceField')}:{' '}
+                            <a
+                              href={m.coordinateSourceUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="mandi-mapped-source-link"
+                            >
+                              <span>{m.coordinateSource || 'Source'}</span>
+                              <ExternalLink size={11} aria-hidden="true" />
+                            </a>
+                          </div>
+                        )}
                       </div>
-                    </button>
+
+                      <div className="mandi-mapped-card-actions">
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline"
+                          onClick={() => handleViewOnMap(m)}
+                        >
+                          <MapPin size={14} /> {t('mandiMap.viewOnMap')}
+                        </button>
+                        <a
+                          href={dirUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="btn btn-sm btn-subtle"
+                        >
+                          <Navigation size={14} /> {t('mandiMap.getDirections')}
+                        </a>
+                      </div>
+                    </article>
                   );
                 })}
               </div>

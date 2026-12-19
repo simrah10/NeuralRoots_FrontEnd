@@ -807,5 +807,6 @@ export default {
     dirOnlyBadge: 'Directory Location',
     allDataNoteTitle: 'About map pins:',
     allDataNoteBody: 'Markers show only verified market locations from published directories or OpenStreetMap. Live prices appear strictly when returned by the backend—no prices or coordinates are invented.',
+    viewOnMap: 'View on Map',
   },
 };
