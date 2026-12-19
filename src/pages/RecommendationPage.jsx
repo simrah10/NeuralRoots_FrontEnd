@@ -79,7 +79,7 @@ export default function RecommendationPage() {
     Boolean(bestMarket) &&
     bestMarket.isActualPrice === true &&
     bestMarket.isDemoFallback !== true &&
-    bestMarket.priceType !== 'demo';
+    String(bestMarket.priceType || '').toLowerCase() !== 'demo';
 
   useEffect(() => {
     if (!backendOnline || !bestIsActualFlag || !activeCrop?.id) {
@@ -195,7 +195,7 @@ export default function RecommendationPage() {
   const bestIsActual =
     bestMarket.isActualPrice === true &&
     bestMarket.isDemoFallback !== true &&
-    bestMarket.priceType !== 'demo';
+    String(bestMarket.priceType || '').toLowerCase() !== 'demo';
   const bestHasDistance =
     typeof bestMarket.distanceKm === 'number' &&
     Number.isFinite(bestMarket.distanceKm) &&
@@ -207,7 +207,7 @@ export default function RecommendationPage() {
     Boolean(runnerUpMarket) &&
     runnerUpMarket.isActualPrice === true &&
     runnerUpMarket.isDemoFallback !== true &&
-    runnerUpMarket.priceType !== 'demo';
+    String(runnerUpMarket.priceType || '').toLowerCase() !== 'demo';
   const runnerUpHasDistance =
     Boolean(runnerUpMarket) &&
     typeof runnerUpMarket.distanceKm === 'number' &&

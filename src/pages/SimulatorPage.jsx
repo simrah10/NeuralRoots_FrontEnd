@@ -22,7 +22,7 @@ export default function SimulatorPage() {
     Boolean(bestMarket) &&
     bestMarket.isActualPrice === true &&
     bestMarket.isDemoFallback !== true &&
-    bestMarket.priceType !== 'demo';
+    String(bestMarket.priceType || '').toLowerCase() !== 'demo';
 
   const baseline = useMemo(
     () => ({

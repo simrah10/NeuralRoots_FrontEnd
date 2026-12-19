@@ -23,9 +23,12 @@ import { api } from '../services/api';
 import { QUALITY_GRADES, STORAGE_OPTIONS } from '../data/cropsData';
 import { formatQuantity, formatDateReadable } from '../utils/formatters';
 import { useI18n } from '../context/I18nContext';
+import { useApp } from '../context/AppContext';
 import { useSpeech } from '../context/SpeechContext';
+import { useSpeechRecognition } from '../hooks/useSpeechRecognition';
 import { getBcp47Locale } from '../i18n';
 import ListenButton from './ListenButton';
+import MarketPriceDisplay from './MarketPriceDisplay';
 
 const SESSION_STORAGE_KEY = 'neuralroots_crop_session_id';
 const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
@@ -112,6 +115,14 @@ function formatErrorInfo(err, t, fallback) {
       code: err?.details?.code || 'ai_unavailable',
     };
   }
+  if (status === 409) {
+    return {
+      status,
+      title: t('cropAssistant.errors.alreadySubmittedTitle'),
+      message: serverMsg || t('cropAssistant.errors.alreadySubmittedMsg'),
+      code: err?.details?.code || 'already_submitted',
+    };
+  }
   if (status === 413) {
     return {
       status,
@@ -152,8 +163,10 @@ export default function CropSessionAssistant({
   onSessionFieldsSync,
   onManualFieldEdit,
   onSwitchToManual,
+  onPopulateForm,
   onConfirmed,
 }) {
+  const { backendOnline, geminiConfigured } = useApp();
   const { t, languages } = useI18n();
   const { supported: speechSupported, isSpeaking, speakingId, speak, stop: stopSpeech } = useSpeech();
 
@@ -222,11 +235,60 @@ export default function CropSessionAssistant({
     }
   }, []);
 
+  const sendTextMessageRef = useRef(null);
+
+  const handleSpeechResult = useCallback((transcript) => {
+    const cleaned = (transcript || '').trim();
+    if (!cleaned || !mountedRef.current) return;
+    setInputText(cleaned);
+    sendTextMessageRef.current?.(cleaned);
+  }, []);
+
+  const handleSpeechError = useCallback(
+    (code) => {
+      if (!mountedRef.current) return;
+      if (code === 'not-allowed' || code === 'permission-denied') {
+        setErrorInfo({
+          status: null,
+          title: t('cropAssistant.errors.micDeniedTitle'),
+          message: t('cropAssistant.errors.micDeniedMsg'),
+          code: 'mic_denied',
+        });
+        return;
+      }
+      if (code === 'no-speech') {
+        setNotice(t('cropAssistant.errors.emptyAudioMsg'));
+        return;
+      }
+      setErrorInfo({
+        status: null,
+        title: t('cropAssistant.errors.micFailedTitle'),
+        message: t('cropAssistant.errors.micFailedMsg'),
+        code: `speech_${code}`,
+      });
+    },
+    [t]
+  );
+
+  const {
+    supported: webSpeechSupported,
+    isListening: isSpeechListening,
+    interimTranscript,
+    start: startSpeechRecognition,
+    stop: stopSpeechRecognition,
+    abort: abortSpeechRecognition,
+  } = useSpeechRecognition({
+    language: effectiveLang,
+    onFinalTranscript: handleSpeechResult,
+    onError: handleSpeechError,
+  });
+
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
       stopSpeech();
+      abortSpeechRecognition();
       stopRecordingTracks();
       if (patchTimerRef.current) {
         clearTimeout(patchTimerRef.current);
@@ -239,7 +301,7 @@ export default function CropSessionAssistant({
         }
       }
     };
-  }, [stopRecordingTracks, stopSpeech]);
+  }, [abortSpeechRecognition, stopRecordingTracks, stopSpeech]);
 
   useEffect(() => {
     threadEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
@@ -523,6 +585,8 @@ export default function CropSessionAssistant({
     }
   }
 
+  sendTextMessageRef.current = sendTextMessage;
+
   async function uploadAudioBlob(audioBlob, filename) {
     const active = sessionRef.current;
     if (!active?.sessionId || !audioBlob) return;
@@ -579,6 +643,13 @@ export default function CropSessionAssistant({
 
     stopSpeech();
 
+    // Stop active Web Speech API recognition if listening
+    if (isSpeechListening) {
+      stopSpeechRecognition();
+      return;
+    }
+
+    // Stop active MediaRecorder fallback if recording
     if (isRecording && mediaRecorderRef.current) {
       try {
         mediaRecorderRef.current.stop();
@@ -589,6 +660,17 @@ export default function CropSessionAssistant({
       return;
     }
 
+    setErrorInfo(null);
+    setFailedAction(null);
+    setNotice(null);
+
+    // Prefer browser Web Speech API (en-IN, hi-IN, te-IN) when supported
+    if (webSpeechSupported) {
+      const started = startSpeechRecognition(effectiveLang);
+      if (started) return;
+    }
+
+    // Fallback to MediaRecorder audio upload when Web Speech API is unavailable
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
       setErrorInfo({
         status: null,
@@ -598,10 +680,6 @@ export default function CropSessionAssistant({
       });
       return;
     }
-
-    setErrorInfo(null);
-    setFailedAction(null);
-    setNotice(null);
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -908,7 +986,14 @@ export default function CropSessionAssistant({
     form.quantity !== '' && form.unit ? `, ${formatQuantity(form.quantity, form.unit, t)}` : ''
   }. ${t('cropAssistant.locationAndMandi')}: ${composedLocation || t('cropAssistant.notProvidedYet')}. ${displayStorage}. ${displayGrade}.`;
 
+  const isAnyListening = isRecording || isSpeechListening;
   const isBusy = isStarting || isSending || isConfirming;
+  const marketPricePreview = session?.marketPricePreview || null;
+  const previewIsActual =
+    Boolean(marketPricePreview) &&
+    marketPricePreview.isActualPrice === true &&
+    marketPricePreview.isDemoFallback !== true &&
+    String(marketPricePreview.priceType || '').toLowerCase() !== 'demo';
 
   return (
     <div className="ai-session-stack">
@@ -921,9 +1006,16 @@ export default function CropSessionAssistant({
               <Sparkles size={20} />
             </span>
             <div>
-              <h2 style={{ fontSize: 'var(--text-lg)', color: 'var(--color-forest)' }}>
-                {t('cropAssistant.title')}
-              </h2>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 style={{ fontSize: 'var(--text-lg)', color: 'var(--color-forest)' }}>
+                  {t('cropAssistant.title')}
+                </h2>
+                <span className={`badge ${backendOnline && geminiConfigured ? 'badge-emerald' : 'badge-gold'}`}>
+                  {backendOnline && geminiConfigured
+                    ? t('cropAssistant.liveGeminiBadge')
+                    : t('integration.geminiNotConfiguredBadge')}
+                </span>
+              </div>
               <p className="text-xs text-muted">{t('cropAssistant.subtitle')}</p>
             </div>
           </div>
@@ -1212,13 +1304,19 @@ export default function CropSessionAssistant({
 
         {/* Composer: Text + Mic + Repeat */}
         <div className="ai-composer">
-          {isRecording && (
+          {isAnyListening && (
             <div className="ai-recording-bar" role="status">
               <span className="ai-rec-dot" aria-hidden="true" />
               <span className="text-sm font-semibold">
-                {t('cropAssistant.recordingStatus', { time: formatTimer(recordSeconds) })}
+                {isSpeechListening
+                  ? t('cropAssistant.listeningStatus')
+                  : t('cropAssistant.recordingStatus', { time: formatTimer(recordSeconds) })}
               </span>
-              <span className="text-xs text-muted">{t('cropAssistant.tapStopUpload')}</span>
+              <span className="text-xs text-muted">
+                {isSpeechListening
+                  ? interimTranscript || t('cropAssistant.speakNowHint')
+                  : t('cropAssistant.tapStopUpload')}
+              </span>
             </div>
           )}
 
@@ -1243,8 +1341,8 @@ export default function CropSessionAssistant({
                   : t('cropAssistant.inputDisabledPlaceholder')
               }
               maxLength={MAX_MESSAGE_CHARS}
-              value={inputText}
-              disabled={!session || isBusy || isRecording}
+              value={isSpeechListening && interimTranscript ? interimTranscript : inputText}
+              disabled={!session || isBusy || isAnyListening}
               onFocus={() => stopSpeech()}
               onChange={(e) => {
                 if (isSpeaking) stopSpeech();
@@ -1254,22 +1352,22 @@ export default function CropSessionAssistant({
 
             <button
               type="button"
-              className={`btn ${isRecording ? 'btn-danger-solid' : 'btn-subtle'}`}
+              className={`btn ${isAnyListening ? 'btn-danger-solid' : 'btn-subtle'}`}
               style={{ minHeight: 48 }}
               onClick={handleToggleRecording}
               disabled={!session || isBusy}
-              aria-label={isRecording ? t('cropAssistant.stopRecordAria') : t('cropAssistant.startRecordAria')}
-              title={isRecording ? t('cropAssistant.stopRecordAria') : t('cropAssistant.startRecordAria')}
+              aria-label={isAnyListening ? t('cropAssistant.stopRecordAria') : t('cropAssistant.startRecordAria')}
+              title={isAnyListening ? t('cropAssistant.stopRecordAria') : t('cropAssistant.startRecordAria')}
             >
-              {isRecording ? <Square size={17} /> : <Mic size={18} />}
-              <span className="ai-btn-label">{isRecording ? t('common.stop') : t('common.speak')}</span>
+              {isAnyListening ? <Square size={17} /> : <Mic size={18} />}
+              <span className="ai-btn-label">{isAnyListening ? t('common.stop') : t('common.speak')}</span>
             </button>
 
             <button
               type="submit"
               className="btn btn-primary"
               style={{ minHeight: 48 }}
-              disabled={!session || isBusy || isRecording || !inputText.trim()}
+              disabled={!session || isBusy || isAnyListening || !inputText.trim()}
               aria-label={t('cropAssistant.sendAria')}
             >
               {isSending ? <Loader2 size={17} className="spin-icon" /> : <Send size={17} />}
@@ -1282,7 +1380,7 @@ export default function CropSessionAssistant({
               type="button"
               className="btn btn-sm btn-ghost"
               onClick={() => handleRepeatQuestion()}
-              disabled={!session?.lastReply || isRepeating || isRecording}
+              disabled={!session?.lastReply || isRepeating || isAnyListening}
             >
               <RotateCcw size={14} /> {isRepeating ? t('cropAssistant.loadingShort') : t('cropAssistant.repeatQuestion')}
             </button>
@@ -1417,6 +1515,27 @@ export default function CropSessionAssistant({
             </div>
           </div>
 
+          {marketPricePreview && (
+            <div className="field-help-box mb-4 flex items-center justify-between gap-3 flex-wrap">
+              <div>
+                <div className="text-xs font-bold text-forest">
+                  {t('cropAssistant.marketPricePreviewLabel')}
+                </div>
+                <div className="text-xs text-muted mt-1">
+                  {previewIsActual
+                    ? (marketPricePreview.source || t('priceFallback.realSourceLabel'))
+                    : t('priceFallback.sellRefNote')}
+                </div>
+              </div>
+              <MarketPriceDisplay
+                pricePerQuintal={marketPricePreview.pricePerQuintal}
+                isActual={previewIsActual}
+                isDemo={!previewIsActual}
+                size="sm"
+              />
+            </div>
+          )}
+
           {(missingForSubmission.includes('harvestDate') || missingForSubmission.includes('qualityGrade')) && (
             <div className="form-grid mb-4">
               {missingForSubmission.includes('harvestDate') && (
@@ -1468,13 +1587,27 @@ export default function CropSessionAssistant({
           )}
 
           <div className="flex items-center justify-between gap-3 flex-wrap">
-            <button
-              type="button"
-              className="btn btn-outline"
-              onClick={() => setSessionFieldsOpen(true)}
-            >
-              <Edit3 size={16} /> {t('cropAssistant.editDetailsBelow')}
-            </button>
+            <div className="flex items-center gap-2 flex-wrap">
+              {typeof onPopulateForm === 'function' && (
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  onClick={() => {
+                    stopSpeech();
+                    onPopulateForm(form, session?.formFields || {});
+                  }}
+                >
+                  <Edit3 size={16} /> {t('cropAssistant.populateFormBtn')}
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => setSessionFieldsOpen(true)}
+              >
+                {t('cropAssistant.editDetailsBelow')}
+              </button>
+            </div>
             <button
               type="button"
               className="btn btn-primary btn-lg"

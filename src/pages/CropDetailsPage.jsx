@@ -323,6 +323,42 @@ export default function CropDetailsPage() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
+  function handlePopulateFormFromAssistant(aiDraft, serverFormFields = {}) {
+    const mergedSource = { ...serverFormFields, ...aiDraft };
+    setForm((prev) => {
+      const next = { ...prev };
+      [
+        'cropId',
+        'cropName',
+        'quantity',
+        'unit',
+        'qualityGrade',
+        'harvestDate',
+        'maxWaitDays',
+        'storageAvailability',
+        'state',
+        'district',
+        'market',
+        'variety',
+        'gradeLabel',
+      ].forEach((k) => {
+        const val = mergedSource[k];
+        if (val !== '' && val !== null && val !== undefined) {
+          next[k] = val;
+        }
+      });
+      const loc = [next.market, next.district, next.state].filter(Boolean).join(', ');
+      if (loc) next.location = loc;
+      setCropInput(next);
+      return next;
+    });
+    setErrors({});
+    setManualSwitchNotice(t('cropAssistant.formPopulatedNotice'));
+    setEntryMode('manual');
+    setStep(5);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
   function handleAssistantConfirmed(result, nextCropInput) {
     applyConfirmedSessionComparison(result, nextCropInput);
     navigate('/compare');
@@ -491,6 +527,7 @@ export default function CropDetailsPage() {
                 onSessionFieldsSync={handleSessionFieldsSync}
                 onManualFieldEdit={handleAiManualFieldEdit}
                 onSwitchToManual={handleSwitchToManual}
+                onPopulateForm={handlePopulateFormFromAssistant}
                 onConfirmed={handleAssistantConfirmed}
               />
             ) : (

@@ -1,9 +1,10 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { Sprout, Scale, Award, Send, Info, Mic, Square, Loader2, Globe, RefreshCw } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useI18n } from '../context/I18nContext';
 import { useSpeech } from '../context/SpeechContext';
+import { useSpeechRecognition } from '../hooks/useSpeechRecognition';
 import GeminiAdvisorCard from '../components/GeminiAdvisorCard';
 import SampleDataBanner from '../components/SampleDataBanner';
 import ActiveCropBar from '../components/ActiveCropBar';
@@ -24,33 +25,92 @@ export default function AssistantPage() {
 
   const quickPrompts = t('assistant.quickPrompts');
 
+  const submitQuestion = useCallback(
+    async (rawText) => {
+      const cleaned = (rawText || '').trim();
+      if (!cleaned || isSending) return;
+
+      stopSpeech();
+      setStatusMessage(null);
+      setQuestion('');
+
+      const historyPayload = messages.slice(-10).map((m) => ({
+        role: m.role,
+        text: m.text,
+      }));
+      setMessages((prev) => [...prev, { id: `q-${Date.now()}`, role: 'user', text: cleaned }]);
+      setIsSending(true);
+
+      try {
+        const res = await api.askAssistant({
+          question: cleaned,
+          cropInput,
+          language,
+          history: historyPayload,
+        });
+        setMessages((prev) => [
+          ...prev,
+          { id: `a-${Date.now()}`, role: 'assistant', text: res.answer },
+        ]);
+      } catch (err) {
+        setStatusMessage(err.message || t('assistant.unavailableFallback'));
+      } finally {
+        setIsSending(false);
+      }
+    },
+    [cropInput, isSending, language, messages, stopSpeech, t]
+  );
+
+  const handleSpeechResult = useCallback(
+    (transcript) => {
+      const cleaned = (transcript || '').trim();
+      if (!cleaned) return;
+      setQuestion(cleaned);
+      submitQuestion(cleaned);
+    },
+    [submitQuestion]
+  );
+
+  const handleSpeechError = useCallback(
+    (code) => {
+      if (code === 'not-allowed' || code === 'permission-denied') {
+        setStatusMessage(t('assistant.micDenied'));
+      } else if (code === 'no-speech') {
+        setStatusMessage(t('assistant.emptyAudio'));
+      } else {
+        setStatusMessage(t('assistant.voiceError'));
+      }
+    },
+    [t]
+  );
+
+  const {
+    supported: webSpeechSupported,
+    isListening: isSpeechListening,
+    interimTranscript,
+    start: startSpeechRecognition,
+    stop: stopSpeechRecognition,
+  } = useSpeechRecognition({
+    language,
+    onFinalTranscript: handleSpeechResult,
+    onError: handleSpeechError,
+  });
+
+  const isAnyListening = isRecording || isSpeechListening;
+
   async function handleAsk(e) {
     e.preventDefault();
-    const cleaned = question.trim();
-    if (!cleaned || isSending) return;
-
-    stopSpeech();
-    setStatusMessage(null);
-    setQuestion('');
-    setMessages((prev) => [...prev, { id: `q-${Date.now()}`, role: 'user', text: cleaned }]);
-    setIsSending(true);
-
-    try {
-      const res = await api.askAssistant({ question: cleaned, cropInput, language });
-      setMessages((prev) => [
-        ...prev,
-        { id: `a-${Date.now()}`, role: 'assistant', text: res.answer },
-      ]);
-    } catch (err) {
-      setStatusMessage(err.message || t('assistant.unavailableFallback'));
-    } finally {
-      setIsSending(false);
-    }
+    await submitQuestion(question);
   }
 
   async function handleVoiceToggle() {
     if (isSending) return;
     stopSpeech();
+
+    if (isSpeechListening) {
+      stopSpeechRecognition();
+      return;
+    }
 
     if (isRecording && mediaRecorderRef.current) {
       mediaRecorderRef.current.stop();
@@ -58,12 +118,16 @@ export default function AssistantPage() {
       return;
     }
 
+    setStatusMessage(null);
+    if (webSpeechSupported) {
+      const started = startSpeechRecognition(language);
+      if (started) return;
+    }
+
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
       setStatusMessage(t('assistant.micUnsupported'));
       return;
     }
-
-    setStatusMessage(null);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const mimeType = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '';
@@ -186,25 +250,25 @@ export default function AssistantPage() {
                 className="form-control"
                 style={{ flex: '1 1 240px', minHeight: 52 }}
                 placeholder={t('assistant.placeholder', { crop: activeCrop.name })}
-                value={question}
+                value={isSpeechListening && interimTranscript ? interimTranscript : question}
                 onFocus={() => stopSpeech()}
                 onChange={(e) => setQuestion(e.target.value)}
-                disabled={isSending}
+                disabled={isSending || isAnyListening}
               />
-              <button type="submit" className="btn btn-primary btn-lg" disabled={!question.trim() || isSending}>
+              <button type="submit" className="btn btn-primary btn-lg" disabled={!question.trim() || isSending || isAnyListening}>
                 {isSending ? <Loader2 size={17} className="spin-icon" /> : <Send size={17} />} {t('common.send')}
               </button>
               <button
                 type="button"
-                className={`btn btn-lg ${isRecording ? 'btn-primary' : 'btn-subtle'}`}
-                style={isRecording ? { backgroundColor: 'var(--color-danger)', borderColor: 'var(--color-danger)' } : undefined}
-                title={isRecording ? t('assistant.voiceStopTitle') : t('assistant.voiceStartTitle')}
-                aria-label={isRecording ? t('assistant.voiceStopAria') : t('assistant.voiceStartAria')}
+                className={`btn btn-lg ${isAnyListening ? 'btn-primary' : 'btn-subtle'}`}
+                style={isAnyListening ? { backgroundColor: 'var(--color-danger)', borderColor: 'var(--color-danger)' } : undefined}
+                title={isAnyListening ? t('assistant.voiceStopTitle') : t('assistant.voiceStartTitle')}
+                aria-label={isAnyListening ? t('assistant.voiceStopAria') : t('assistant.voiceStartAria')}
                 onClick={handleVoiceToggle}
                 disabled={isSending}
               >
-                {isRecording ? <Square size={18} /> : <Mic size={18} />}
-                {isRecording ? ` ${t('common.stop')}` : ''}
+                {isAnyListening ? <Square size={18} /> : <Mic size={18} />}
+                {isAnyListening ? ` ${t('common.stop')}` : ''}
               </button>
             </form>
 

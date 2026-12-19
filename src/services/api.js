@@ -202,12 +202,17 @@ export const api = {
   getAssistantStatus: () => request('/api/assistant/status', {}, 5000),
   getAssistantHistory: (limit = 20) => request(`/api/assistant/history?limit=${limit}`),
 
-  askAssistant: ({ question, cropInput, language = 'en' }) =>
+  askAssistant: ({ question, cropInput, language = 'en', history } = {}) =>
     request(
       '/api/assistant/chat',
       {
         method: 'POST',
-        body: JSON.stringify({ question, cropInput, language }),
+        body: JSON.stringify({
+          question,
+          cropInput,
+          language,
+          ...(Array.isArray(history) && history.length > 0 ? { history } : {}),
+        }),
       },
       30000
     ),

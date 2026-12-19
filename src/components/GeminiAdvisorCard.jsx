@@ -61,7 +61,7 @@ export default function GeminiAdvisorCard({ crop, bestMarket, runnerUpMarket, de
   const bestIsActual =
     bestMarket.isActualPrice === true &&
     bestMarket.isDemoFallback !== true &&
-    bestMarket.priceType !== 'demo';
+    String(bestMarket.priceType || '').toLowerCase() !== 'demo';
 
   const speakSummary = isLiveAi
     ? `${aiAnalysis.summary || ''} ${aiAnalysis.recommendationReason || ''}`.trim()
