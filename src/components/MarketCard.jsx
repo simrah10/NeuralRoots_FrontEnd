@@ -1,11 +1,15 @@
 import { Link } from 'react-router-dom';
 import { Award, MapPin, Clock, ArrowRight, CheckCircle2 } from 'lucide-react';
 import Tooltip from './Tooltip';
-import { TERM_EXPLANATIONS } from '../utils/calculations';
+import { useI18n } from '../context/I18nContext';
 import { formatCurrency } from '../utils/formatters';
 
 export default function MarketCard({ market, isBest, isRunnerUp }) {
+  const { t } = useI18n();
   const rankClass = isBest ? 'rank-1' : isRunnerUp ? 'rank-2' : '';
+  const marketTypeLabel = t(`marketTypes.${market.type}`) !== `marketTypes.${market.type}`
+    ? t(`marketTypes.${market.type}`)
+    : market.type;
 
   return (
     <article className={`market-card ${rankClass}`}>
@@ -14,53 +18,56 @@ export default function MarketCard({ market, isBest, isRunnerUp }) {
           <div className="flex items-center gap-2 flex-wrap mb-2">
             {isBest && (
               <span className="badge badge-forest">
-                <Award size={13} /> Best Choice
+                <Award size={13} /> {t('marketCard.bestChoice')}
               </span>
             )}
             {isRunnerUp && (
               <span className="badge badge-gold">
-                <Award size={13} /> 2nd Best
+                <Award size={13} /> {t('marketCard.secondBest')}
               </span>
             )}
-            <span className="badge badge-neutral">{market.type}</span>
+            <span className="badge badge-neutral">{marketTypeLabel}</span>
           </div>
           <h3 style={{ fontSize: 'var(--text-xl)' }}>{market.name}</h3>
           <div className="flex items-center gap-4 text-sm text-muted mt-1 flex-wrap">
             <span className="flex items-center gap-1">
               <MapPin size={14} className="text-emerald" />
-              {market.location} • <strong>{market.distanceKm} km away</strong>
+              {market.location} • <strong>{t('common.kmAway', { km: market.distanceKm })}</strong>
             </span>
             <span className="flex items-center gap-1">
               <Clock size={14} className="text-emerald" />
-              Payment: {market.paymentSpeed}
+              {t('marketCard.payment', { speed: market.paymentSpeed })}
             </span>
           </div>
         </div>
 
         <div className="text-right" style={{ minWidth: 130 }}>
-          <div className="text-xs text-light">Sample market price</div>
+          <div className="text-xs text-light">{t('marketCard.sampleMarketPrice')}</div>
           <div className="font-bold text-forest tabular-nums" style={{ fontSize: 'var(--text-xl)' }}>
             {formatCurrency(market.pricePerQuintal)}
-            <span className="text-xs text-light font-semibold"> / qtl</span>
+            <span className="text-xs text-light font-semibold"> {t('common.perQtl')}</span>
           </div>
-          <div className="text-xs text-muted">≈ ₹{market.pricePerKg} per kg</div>
+          <div className="text-xs text-muted">{t('marketCard.approxPerKg', { price: market.pricePerKg })}</div>
         </div>
       </div>
 
       <div className="market-net-box">
         <div>
           <div className="net-label flex items-center gap-1">
-            Money You Take Home (Est.)
-            <Tooltip text={TERM_EXPLANATIONS.netProceeds} label="Explain take-home earnings" />
+            {t('marketCard.moneyTakeHome')}
+            <Tooltip text={t('terms.netProceeds')} label={t('marketCard.explainTakeHome')} />
           </div>
           <div className="net-amount tabular-nums">{formatCurrency(market.netProceeds)}</div>
         </div>
         <div className="text-right">
           <div className="net-sub tabular-nums">
-            {formatCurrency(market.netPerQuintal)} per quintal left
+            {t('marketCard.leftPerQuintal', { amount: formatCurrency(market.netPerQuintal) })}
           </div>
           <div className="net-label">
-            Total costs: {formatCurrency(market.totalExpenses)} ({market.expenseRatioPct}%)
+            {t('marketCard.totalCosts', {
+              amount: formatCurrency(market.totalExpenses),
+              pct: market.expenseRatioPct,
+            })}
           </div>
         </div>
       </div>
@@ -68,8 +75,8 @@ export default function MarketCard({ market, isBest, isRunnerUp }) {
       <div className="expense-grid">
         <div className="expense-item">
           <span className="expense-item-label">
-            Total sale value
-            <Tooltip text={TERM_EXPLANATIONS.grossRevenue} />
+            {t('marketCard.grossValue')}
+            <Tooltip text={t('terms.grossRevenue')} />
           </span>
           <span className="expense-item-val tabular-nums text-emerald">
             {formatCurrency(market.grossRevenue)}
@@ -77,8 +84,8 @@ export default function MarketCard({ market, isBest, isRunnerUp }) {
         </div>
         <div className="expense-item">
           <span className="expense-item-label">
-            Travel cost
-            <Tooltip text={TERM_EXPLANATIONS.transportCost} />
+            {t('marketCard.travelCost')}
+            <Tooltip text={t('terms.transportCost')} />
           </span>
           <span className="expense-item-val tabular-nums">
             -{formatCurrency(market.transportCost)}
@@ -86,8 +93,8 @@ export default function MarketCard({ market, isBest, isRunnerUp }) {
         </div>
         <div className="expense-item">
           <span className="expense-item-label">
-            Loading &amp; unloading
-            <Tooltip text={TERM_EXPLANATIONS.loadingCost} />
+            {t('marketCard.loadingUnloading')}
+            <Tooltip text={t('terms.loadingCost')} />
           </span>
           <span className="expense-item-val tabular-nums">
             -{formatCurrency(market.loadingCost)}
@@ -95,8 +102,8 @@ export default function MarketCard({ market, isBest, isRunnerUp }) {
         </div>
         <div className="expense-item">
           <span className="expense-item-label">
-            Market charges ({(market.marketFeeRate * 100).toFixed(1)}%)
-            <Tooltip text={TERM_EXPLANATIONS.marketFees} />
+            {t('marketCard.marketCharges', { pct: (market.marketFeeRate * 100).toFixed(1) })}
+            <Tooltip text={t('terms.marketFees')} />
           </span>
           <span className="expense-item-val tabular-nums">
             -{formatCurrency(market.marketFees)}
@@ -104,8 +111,8 @@ export default function MarketCard({ market, isBest, isRunnerUp }) {
         </div>
         <div className="expense-item">
           <span className="expense-item-label">
-            Storage cost ({market.waitDays} days)
-            <Tooltip text={TERM_EXPLANATIONS.storageCost} />
+            {t('marketCard.storageCost', { days: market.waitDays })}
+            <Tooltip text={t('terms.storageCost')} />
           </span>
           <span className="expense-item-val tabular-nums">
             {market.storageCost > 0 ? `-${formatCurrency(market.storageCost)}` : '₹0'}
@@ -113,8 +120,8 @@ export default function MarketCard({ market, isBest, isRunnerUp }) {
         </div>
         <div className="expense-item">
           <span className="expense-item-label">
-            Possible crop loss ({market.spoilagePct}%)
-            <Tooltip text={TERM_EXPLANATIONS.spoilageLoss} />
+            {t('marketCard.spoilageLoss', { pct: market.spoilagePct })}
+            <Tooltip text={t('terms.spoilageLoss')} />
           </span>
           <span className="expense-item-val tabular-nums">
             -{formatCurrency(market.spoilageLoss)}
@@ -136,7 +143,7 @@ export default function MarketCard({ market, isBest, isRunnerUp }) {
           to={isBest ? '/recommendation' : '/simulator'}
           className={`btn ${isBest ? 'btn-primary' : 'btn-subtle'}`}
         >
-          {isBest ? 'See My Recommendation' : 'Try Different Prices'}
+          {isBest ? t('marketCard.seeRecommendation') : t('marketCard.tryDifferentPrices')}
           <ArrowRight size={16} />
         </Link>
       </div>

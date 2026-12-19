@@ -24,9 +24,9 @@
   --color-warning-text: #7A5412;
   --color-info-bg: #EEF4EE;
 
-  /* Typography */
-  --font-heading: 'Poppins', system-ui, -apple-system, sans-serif;
-  --font-body: 'Inter', system-ui, -apple-system, sans-serif;
+  /* Typography (includes Devanagari & Telugu scripts for Hindi/Telugu farmers) */
+  --font-heading: 'Poppins', 'Noto Sans Devanagari', 'Noto Sans Telugu', system-ui, -apple-system, sans-serif;
+  --font-body: 'Inter', 'Noto Sans Devanagari', 'Noto Sans Telugu', system-ui, -apple-system, sans-serif;
 
   /* Font Sizes */
   --text-xs: 0.75rem;

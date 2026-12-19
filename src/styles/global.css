@@ -14,6 +14,34 @@ html {
   overflow-x: hidden;
 }
 
+/* Accessibility Text Scaling Modes (Normal / Large / Extra-Large) */
+html[data-text-size='large'] {
+  font-size: 18.5px;
+}
+
+html[data-text-size='xlarge'] {
+  font-size: 20px;
+}
+
+html[data-text-size='large'] body,
+html[data-text-size='xlarge'] body {
+  line-height: 1.72;
+}
+
+html[lang='hi'] body,
+html[lang='te'] body {
+  line-height: 1.72;
+}
+
+html[lang='hi'] h1,
+html[lang='hi'] h2,
+html[lang='hi'] h3,
+html[lang='te'] h1,
+html[lang='te'] h2,
+html[lang='te'] h3 {
+  line-height: 1.38;
+}
+
 body {
   font-family: var(--font-body);
   background-color: var(--color-ivory);
@@ -208,6 +236,6 @@ button {
     padding: 0 var(--space-4);
   }
   .app-shell {
-    padding-bottom: 74px;
+    padding-bottom: 84px;
   }
 }

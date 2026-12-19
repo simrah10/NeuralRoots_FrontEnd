@@ -2,6 +2,7 @@ import { useState, useMemo, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, LayoutGrid, Table as TableIcon, Award } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { useI18n } from '../context/I18nContext';
 import { MARKET_TYPES } from '../data/marketsData';
 import { compareAllMarkets } from '../utils/calculations';
 import { formatCurrency } from '../utils/formatters';
@@ -10,10 +11,12 @@ import JourneySteps from '../components/JourneySteps';
 import ActiveCropBar from '../components/ActiveCropBar';
 import SampleDataBanner from '../components/SampleDataBanner';
 import MarketCard from '../components/MarketCard';
+import ListenButton from '../components/ListenButton';
 import { EmptyState } from '../components/EmptyState';
 
 export default function MarketComparisonPage() {
   const { cropInput, activeCrop, backendOnline, confirmedComparison } = useApp();
+  const { t } = useI18n();
   const [sortBy, setSortBy] = useState('netProceeds'); // netProceeds | pricePerQuintal | distanceKm
   const [selectedType, setSelectedType] = useState('All');
   const [viewMode, setViewMode] = useState('cards'); // cards | table
@@ -50,7 +53,8 @@ export default function MarketComparisonPage() {
     [apiMarkets, cropInput, previewWaitDays]
   );
 
-  const bestId = calculatedMarkets[0]?.id;
+  const bestMarket = calculatedMarkets[0];
+  const bestId = bestMarket?.id;
   const runnerUpId = calculatedMarkets[1]?.id;
 
   const filteredAndSorted = useMemo(() => {
@@ -66,28 +70,40 @@ export default function MarketComparisonPage() {
     });
   }, [calculatedMarkets, selectedType, sortBy]);
 
+  const marketTypeLabel = (type) =>
+    t(`marketTypes.${type}`) !== `marketTypes.${type}` ? t(`marketTypes.${type}`) : type;
+
+  const compareSpeech = bestMarket
+    ? t('compare.speechSummary', {
+        crop: activeCrop.name,
+        market: bestMarket.name,
+        amount: formatCurrency(bestMarket.netProceeds),
+      })
+    : t('compare.subtitle');
+
   return (
     <div>
       <SampleDataBanner compact />
       <div className="page-wrapper">
         <div className="container">
           <div className="breadcrumb">
-            <Link to="/">Home</Link> / <Link to="/crop-details">Crop Details</Link> / <span>Market Comparison</span>
+            <Link to="/">{t('common.home')}</Link> / <Link to="/crop-details">{t('nav.sell')}</Link> / <span>{t('compare.breadcrumbCurrent')}</span>
           </div>
 
           <JourneySteps activeStep={2} />
 
           <div className="page-header">
             <div>
-              <h1>Compare Markets for {activeCrop.name}</h1>
-              <p>
-                See each market&rsquo;s price, travel and storage costs, and the <strong>money you take home</strong>. The best option is shown first.
-              </p>
+              <h1>{t('compare.title', { crop: activeCrop.name })}</h1>
+              <p>{t('compare.subtitle')}</p>
             </div>
-            <Link to="/recommendation" className="btn btn-primary btn-lg">
-              My Recommendation
-              <ArrowRight size={18} />
-            </Link>
+            <div className="flex items-center gap-2 flex-wrap">
+              <ListenButton id="compare-summary" text={compareSpeech} />
+              <Link to="/recommendation" className="btn btn-primary btn-lg">
+                {t('nav.recommendation')}
+                <ArrowRight size={18} />
+              </Link>
+            </div>
           </div>
 
           <ActiveCropBar />
@@ -95,28 +111,28 @@ export default function MarketComparisonPage() {
           {/* Simple Controls Bar */}
           <div className="controls-bar">
             <div>
-              <div className="text-xs font-semibold text-muted mb-2">Show markets by:</div>
-              <div className="sort-buttons" role="group" aria-label="Sort markets">
+              <div className="text-xs font-semibold text-muted mb-2">{t('compare.showBy')}</div>
+              <div className="sort-buttons" role="group" aria-label={t('compare.sortAria')}>
                 <button
                   type="button"
                   className={`sort-btn${sortBy === 'netProceeds' ? ' active' : ''}`}
                   onClick={() => setSortBy('netProceeds')}
                 >
-                  <Award size={15} /> Most Earnings
+                  <Award size={15} /> {t('compare.sortEarnings')}
                 </button>
                 <button
                   type="button"
                   className={`sort-btn${sortBy === 'distanceKm' ? ' active' : ''}`}
                   onClick={() => setSortBy('distanceKm')}
                 >
-                  Nearest First
+                  {t('compare.sortNearest')}
                 </button>
                 <button
                   type="button"
                   className={`sort-btn${sortBy === 'pricePerQuintal' ? ' active' : ''}`}
                   onClick={() => setSortBy('pricePerQuintal')}
                 >
-                  Highest Price
+                  {t('compare.sortPrice')}
                 </button>
               </div>
             </div>
@@ -124,7 +140,7 @@ export default function MarketComparisonPage() {
             <div className="flex items-center gap-3 flex-wrap">
               <div className="flex items-center gap-2">
                 <label htmlFor="wait-days-preview" className="text-xs font-semibold text-muted">
-                  Storage days:
+                  {t('compare.storageDaysLabel')}
                 </label>
                 <select
                   id="wait-days-preview"
@@ -133,10 +149,10 @@ export default function MarketComparisonPage() {
                   value={previewWaitDays}
                   onChange={(e) => setPreviewWaitDays(Number(e.target.value))}
                 >
-                  <option value={0}>Sell today (0 days)</option>
-                  <option value={3}>Wait 3 days</option>
-                  <option value={7}>Wait 7 days</option>
-                  <option value={14}>Wait 14 days</option>
+                  <option value={0}>{t('compare.waitOption0')}</option>
+                  <option value={3}>{t('compare.waitOption3')}</option>
+                  <option value={7}>{t('compare.waitOption7')}</option>
+                  <option value={14}>{t('compare.waitOption14')}</option>
                 </select>
               </div>
 
@@ -146,7 +162,7 @@ export default function MarketComparisonPage() {
                   className={`btn btn-sm${viewMode === 'cards' ? ' btn-primary' : ' btn-ghost'}`}
                   style={{ padding: '0.3rem 0.6rem' }}
                   onClick={() => setViewMode('cards')}
-                  aria-label="Card view"
+                  aria-label={t('compare.cardViewAria')}
                 >
                   <LayoutGrid size={15} />
                 </button>
@@ -155,7 +171,7 @@ export default function MarketComparisonPage() {
                   className={`btn btn-sm${viewMode === 'table' ? ' btn-primary' : ' btn-ghost'}`}
                   style={{ padding: '0.3rem 0.6rem' }}
                   onClick={() => setViewMode('table')}
-                  aria-label="Table view"
+                  aria-label={t('compare.tableViewAria')}
                 >
                   <TableIcon size={15} />
                 </button>
@@ -163,7 +179,7 @@ export default function MarketComparisonPage() {
             </div>
           </div>
 
-          <div className="filter-pills mb-5" role="group" aria-label="Filter markets by type">
+          <div className="filter-pills mb-5" role="group" aria-label={t('compare.filterAria')}>
             {MARKET_TYPES.map((type) => (
               <button
                 key={type}
@@ -171,7 +187,7 @@ export default function MarketComparisonPage() {
                 className={`filter-pill${selectedType === type ? ' active' : ''}`}
                 onClick={() => setSelectedType(type)}
               >
-                {type}
+                {marketTypeLabel(type)}
               </button>
             ))}
           </div>
@@ -179,20 +195,19 @@ export default function MarketComparisonPage() {
           {previewWaitDays > 0 && (
             <div className="card card-sage mb-6" style={{ padding: 'var(--space-3) var(--space-5)' }}>
               <p className="text-sm text-forest">
-                <strong>Showing storage &amp; spoilage impact for {previewWaitDays} waiting days</strong> at today&rsquo;s sample price. Visit the{' '}
+                {t('compare.waitNotice', { days: previewWaitDays })}{' '}
                 <Link to="/recommendation" style={{ textDecoration: 'underline', fontWeight: 600 }}>
-                  Selling Recommendation
-                </Link>{' '}
-                page to compare estimated future prices as well.
+                  {t('compare.waitNoticeLink')}
+                </Link>
               </p>
             </div>
           )}
 
           {filteredAndSorted.length === 0 ? (
             <EmptyState
-              title="No markets match this filter"
-              description="Try switching back to 'All' market types to compare every nearby option."
-              actionLabel="Show All Markets"
+              title={t('compare.emptyTitle')}
+              description={t('compare.emptyDesc')}
+              actionLabel={t('compare.emptyAction')}
               onAction={() => setSelectedType('All')}
             />
           ) : viewMode === 'cards' ? (
@@ -211,13 +226,13 @@ export default function MarketComparisonPage() {
               <table className="data-table">
                 <thead>
                   <tr>
-                    <th>Market</th>
-                    <th>Distance</th>
-                    <th>Sample Price/qtl</th>
-                    <th>Transport</th>
-                    <th>Load &amp; Fees</th>
-                    <th>Storage &amp; Loss</th>
-                    <th>Est. Net Proceeds</th>
+                    <th>{t('compare.tableMarket')}</th>
+                    <th>{t('compare.tableDistance')}</th>
+                    <th>{t('compare.tablePrice')}</th>
+                    <th>{t('compare.tableTransport')}</th>
+                    <th>{t('compare.tableLoadFees')}</th>
+                    <th>{t('compare.tableStorageLoss')}</th>
+                    <th>{t('compare.tableNet')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -228,16 +243,16 @@ export default function MarketComparisonPage() {
                       <tr key={m.id} className={isBest ? 'row-best' : ''}>
                         <td>
                           <div className="font-semibold text-forest">{m.name}</div>
-                          <div className="flex items-center gap-2 mt-1">
-                            <span className="text-xs text-light">{m.type}</span>
+                          <div className="flex items-center gap-2 mt-1 flex-wrap">
+                            <span className="text-xs text-light">{marketTypeLabel(m.type)}</span>
                             {isBest && (
                               <span className="badge badge-forest" style={{ padding: '0.1rem 0.5rem' }}>
-                                <Award size={11} /> Best
+                                <Award size={11} /> {t('compare.badgeBest')}
                               </span>
                             )}
                             {isRunner && (
                               <span className="badge badge-gold" style={{ padding: '0.1rem 0.5rem' }}>
-                                Runner-Up
+                                {t('compare.badgeRunnerUp')}
                               </span>
                             )}
                           </div>
@@ -264,13 +279,11 @@ export default function MarketComparisonPage() {
           {/* Next Step Banner */}
           <div className="card card-sage mt-8 flex items-center justify-between gap-4 flex-wrap">
             <div>
-              <h3 style={{ fontSize: 'var(--text-lg)' }}>Want to know whether to Sell Now or Wait?</h3>
-              <p className="text-sm">
-                See our complete recommendation with price trend, waiting risks, and a clear explanation.
-              </p>
+              <h3 style={{ fontSize: 'var(--text-lg)' }}>{t('compare.nextTitle')}</h3>
+              <p className="text-sm">{t('compare.nextDesc')}</p>
             </div>
             <Link to="/recommendation" className="btn btn-primary">
-              Go to Recommendation
+              {t('compare.nextBtn')}
               <ArrowRight size={16} />
             </Link>
           </div>

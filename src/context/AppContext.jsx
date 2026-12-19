@@ -3,6 +3,7 @@ import { DEFAULT_CROP_FORM, INITIAL_RECENT_COMPARISONS } from '../data/tipsAndHi
 import { CROPS, getCropById } from '../data/cropsData';
 import { compareAllMarkets, evaluateSellDecision } from '../utils/calculations';
 import { api } from '../services/api';
+import { useI18n } from './I18nContext';
 
 const STORAGE_KEY = 'ssnf_state_v1';
 
@@ -19,13 +20,13 @@ function loadPersistedState() {
 }
 
 export function AppProvider({ children }) {
+  const { language, setLanguage } = useI18n();
   const persisted = useMemo(() => loadPersistedState(), []);
 
   const [cropInput, setCropInput] = useState(persisted?.cropInput || DEFAULT_CROP_FORM);
   const [recentComparisons, setRecentComparisons] = useState(
     persisted?.recentComparisons || INITIAL_RECENT_COMPARISONS
   );
-  const [language, setLanguage] = useState(persisted?.language || 'en');
   const [hasSubmittedForm, setHasSubmittedForm] = useState(true); // pre-loaded sample so users can explore freely
   const [crops, setCrops] = useState(CROPS);
   const [backendOnline, setBackendOnline] = useState(false);

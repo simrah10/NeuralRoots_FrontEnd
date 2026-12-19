@@ -11,8 +11,8 @@ import {
   Info,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { useI18n } from '../context/I18nContext';
 import { formatCurrency, formatQuantity, formatSignedCurrency } from '../utils/formatters';
-import { TERM_EXPLANATIONS } from '../utils/calculations';
 import JourneySteps from '../components/JourneySteps';
 import ActiveCropBar from '../components/ActiveCropBar';
 import SampleDataBanner from '../components/SampleDataBanner';
@@ -20,19 +20,66 @@ import PriceTrendChart from '../components/PriceTrendChart';
 import RevenueBreakdownChart from '../components/RevenueBreakdownChart';
 import GeminiAdvisorCard from '../components/GeminiAdvisorCard';
 import Tooltip from '../components/Tooltip';
+import ListenButton from '../components/ListenButton';
 import { EmptyState } from '../components/EmptyState';
 
+function localizeRisk(risk, crop, cropInput, t) {
+  if (!risk) return risk;
+  const storageType = cropInput.storageAvailability || 'basic';
+  const safeShelfDays = crop?.shelfLifeDays?.[storageType] ?? 10;
+  if (risk.title === 'High Spoilage Sensitivity') {
+    return {
+      ...risk,
+      title: t('recommendation.riskVegTitle'),
+      detail: t('recommendation.riskVegDetail', { crop: crop.name }),
+    };
+  }
+  if (risk.title === 'Moisture & Pest Management') {
+    return {
+      ...risk,
+      title: t('recommendation.riskGrainTitle'),
+      detail: t('recommendation.riskGrainDetail', { crop: crop.name }),
+    };
+  }
+  if (risk.title === 'No Dedicated Storage') {
+    return {
+      ...risk,
+      title: t('recommendation.riskNoStorageTitle'),
+      detail: t('recommendation.riskNoStorageDetail'),
+    };
+  }
+  if (risk.title === 'Approaching Basic Storage Limit') {
+    return {
+      ...risk,
+      title: t('recommendation.riskBasicLimitTitle'),
+      detail: t('recommendation.riskBasicLimitDetail', { days: Math.round(safeShelfDays * 0.6) }),
+    };
+  }
+  if (risk.title === 'Price Uncertainty') {
+    return {
+      ...risk,
+      title: t('recommendation.riskPriceTitle'),
+      detail:
+        crop.trendDirection === 'volatile'
+          ? t('recommendation.riskPriceVolatile')
+          : t('recommendation.riskPriceSteady'),
+    };
+  }
+  return risk;
+}
+
 export default function RecommendationPage() {
-  const { cropInput, activeCrop, bestMarket, runnerUpMarket, sellDecision } = useApp();
+  const { cropInput, activeCrop, bestMarket, runnerUpMarket, sellDecision, confirmedComparison } = useApp();
+  const { t } = useI18n();
 
   if (!bestMarket || !sellDecision) {
     return (
       <div className="page-wrapper">
         <div className="container">
           <EmptyState
-            title="No recommendation available yet"
-            description="Please enter your crop details first so we can calculate your best market and timing option."
-            actionLabel="Enter Crop Details"
+            title={t('recommendation.emptyTitle')}
+            description={t('recommendation.emptyDesc')}
+            actionLabel={t('recommendation.emptyAction')}
             actionTo="/crop-details"
           />
         </div>
@@ -43,67 +90,133 @@ export default function RecommendationPage() {
   const isWaitRecommended = sellDecision.action === 'wait';
   const netGainOverRunnerUp = runnerUpMarket ? bestMarket.netProceeds - runnerUpMarket.netProceeds : 0;
 
+  // Localize static local decision headline/reason cleanly without mutating backend API text
+  const isBackendDecision = Boolean(confirmedComparison?.decision);
+  let decisionHeadline = sellDecision.headline;
+  let decisionReason = sellDecision.reason;
+
+  if (!isBackendDecision) {
+    const candidateDays = sellDecision.waitOption?.waitDays || sellDecision.recommendedDays || 0;
+    const diff = sellDecision.estimatedDifference || 0;
+    if (isWaitRecommended) {
+      decisionHeadline = t('recommendation.decisionWaitHeadline', { days: sellDecision.recommendedDays });
+      decisionReason = t('recommendation.decisionReasonWaitGood', {
+        crop: activeCrop.name,
+        days: sellDecision.recommendedDays,
+        diff: formatCurrency(diff),
+      });
+    } else {
+      decisionHeadline = t('recommendation.decisionSellNowHeadline');
+      if (!sellDecision.waitOption) {
+        decisionReason =
+          Number(cropInput.maxWaitDays) < 2
+            ? t('recommendation.decisionReasonShortWait')
+            : t('recommendation.decisionReasonShelfLimit', { crop: activeCrop.name });
+      } else if (diff > 0) {
+        decisionReason = t('recommendation.decisionReasonSmallGain', {
+          days: candidateDays,
+          diff: formatCurrency(diff),
+        });
+      } else {
+        decisionReason = t('recommendation.decisionReasonWaitLoss', {
+          days: candidateDays,
+          diff: formatCurrency(Math.abs(diff)),
+        });
+      }
+    }
+  }
+
+  const localizedRisks = (sellDecision.risks || []).map((r) =>
+    isBackendDecision ? r : localizeRisk(r, activeCrop, cropInput, t)
+  );
+
+  const heroSpeech = t('recommendation.heroSpeech', {
+    market: bestMarket.name,
+    amount: formatCurrency(bestMarket.netProceeds),
+    advice: `${decisionHeadline}. ${decisionReason}`,
+  });
+
+  const revenueSpeech = t('recommendation.revenueSpeech', {
+    market: bestMarket.name,
+    gross: formatCurrency(bestMarket.grossRevenue),
+    transport: formatCurrency(bestMarket.transportCost),
+    fees: formatCurrency(bestMarket.loadingCost + bestMarket.marketFees),
+    net: formatCurrency(bestMarket.netProceeds),
+  });
+
+  const risksSpeech = localizedRisks.map((r) => `${r.title}. ${r.detail}`).join(' ');
+
   return (
     <div>
       <SampleDataBanner />
       <div className="page-wrapper">
         <div className="container">
           <div className="breadcrumb">
-            <Link to="/">Home</Link> / <Link to="/compare">Compare Markets</Link> / <span>Selling Recommendation</span>
+            <Link to="/">{t('common.home')}</Link> / <Link to="/compare">{t('nav.compare')}</Link> / <span>{t('recommendation.breadcrumbCurrent')}</span>
           </div>
 
           <JourneySteps activeStep={3} />
 
           <div className="page-header">
             <div>
-              <h1>My Best Selling Option</h1>
+              <h1>{t('recommendation.title')}</h1>
               <p>
-                Simple recommendation for your <strong>{activeCrop.name}</strong> ({formatQuantity(cropInput.quantity, cropInput.unit)}, Grade {cropInput.qualityGrade}) based on sample market prices.
+                {t('recommendation.subtitle', {
+                  crop: activeCrop.name,
+                  qty: formatQuantity(cropInput.quantity, cropInput.unit, t),
+                  grade: cropInput.qualityGrade,
+                })}
               </p>
             </div>
             <div className="flex items-center gap-2 flex-wrap">
               <Link to="/compare" className="btn btn-outline">
-                <ArrowLeft size={16} /> Compare Markets
+                <ArrowLeft size={16} /> {t('nav.compare')}
               </Link>
               <Link to="/assistant" className="btn btn-subtle">
-                Ask AI Assistant
+                {t('recommendation.askAi')}
               </Link>
               <Link to="/simulator" className="btn btn-primary">
-                <Sliders size={16} /> Try Different Prices
+                <Sliders size={16} /> {t('recommendation.tryDifferentPrices')}
               </Link>
             </div>
           </div>
 
           <ActiveCropBar />
 
-          {/* 1, 2, 3, 4: Hero Best Market + Recommended Timing */}
+          {/* Hero Best Market + Recommended Timing */}
           <div className="rec-hero-grid">
             <section className="rec-primary-card">
               <div>
-                <div className="flex items-center gap-2 flex-wrap mb-3">
-                  <span className="badge badge-gold-solid">
-                    <Award size={13} /> #1 Best Market to Sell At
-                  </span>
-                  <span className="badge" style={{ backgroundColor: 'rgba(255,255,255,0.16)', color: '#FFFFFF' }}>
-                    Sample Data Estimate
-                  </span>
+                <div className="flex items-center justify-between gap-2 flex-wrap mb-3">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="badge badge-gold-solid">
+                      <Award size={13} /> {t('recommendation.bestBadge')}
+                    </span>
+                    <span className="badge" style={{ backgroundColor: 'rgba(255,255,255,0.16)', color: '#FFFFFF' }}>
+                      {t('common.sampleDataNotice')}
+                    </span>
+                  </div>
+                  <ListenButton id="rec-hero" text={heroSpeech} onDark />
                 </div>
                 <h2 style={{ fontSize: 'clamp(1.6rem, 3vw, 2.15rem)' }}>{bestMarket.name}</h2>
                 <p className="flex items-center gap-2 text-sm mt-1">
-                  <MapPin size={15} /> {bestMarket.location} • {bestMarket.distanceKm} km from {cropInput.location}
+                  <MapPin size={15} /> {bestMarket.location} • {bestMarket.distanceKm} km — {cropInput.location}
                 </p>
 
                 <div className="mt-6">
                   <div className="rec-stat-label flex items-center gap-1">
-                    Money You Take Home (Sell Now)
-                    <Tooltip text={TERM_EXPLANATIONS.netProceeds} />
+                    {t('recommendation.moneyTakeHome')}
+                    <Tooltip text={t('terms.netProceeds')} />
                   </div>
                   <div className="rec-big-number tabular-nums">
                     {formatCurrency(bestMarket.netProceeds)}
                   </div>
                   {runnerUpMarket && (
                     <p className="text-sm mt-2" style={{ color: '#DCEBDD' }}>
-                      Estimated <strong>{formatCurrency(netGainOverRunnerUp)} more</strong> than Runner-Up ({runnerUpMarket.name}) after expenses.
+                      {t('recommendation.moreThanRunnerUp', {
+                        amount: formatCurrency(netGainOverRunnerUp),
+                        market: runnerUpMarket.name,
+                      })}
                     </p>
                   )}
                 </div>
@@ -111,16 +224,16 @@ export default function RecommendationPage() {
 
               <div className="rec-stats-strip">
                 <div>
-                  <div className="rec-stat-label">Sample Price</div>
-                  <div className="rec-stat-value tabular-nums">{formatCurrency(bestMarket.pricePerQuintal)}/qtl</div>
+                  <div className="rec-stat-label">{t('recommendation.samplePrice')}</div>
+                  <div className="rec-stat-value tabular-nums">{formatCurrency(bestMarket.pricePerQuintal)}{t('common.perQtl')}</div>
                 </div>
                 <div>
-                  <div className="rec-stat-label">Total Costs</div>
+                  <div className="rec-stat-label">{t('recommendation.totalCosts')}</div>
                   <div className="rec-stat-value tabular-nums">-{formatCurrency(bestMarket.totalExpenses)}</div>
                 </div>
                 <div>
-                  <div className="rec-stat-label">Left per Quintal</div>
-                  <div className="rec-stat-value tabular-nums">{formatCurrency(bestMarket.netPerQuintal)}/qtl</div>
+                  <div className="rec-stat-label">{t('recommendation.leftPerQtl')}</div>
+                  <div className="rec-stat-value tabular-nums">{formatCurrency(bestMarket.netPerQuintal)}{t('common.perQtl')}</div>
                 </div>
               </div>
             </section>
@@ -128,15 +241,20 @@ export default function RecommendationPage() {
             {/* Recommended Selling Time Card */}
             <aside className="rec-timing-card">
               <div>
-                <div className="flex items-center gap-2 mb-3">
+                <div className="flex items-center justify-between gap-2 flex-wrap mb-3">
                   <span className="badge badge-gold">
-                    <Clock size={13} /> Recommended Selling Time
+                    <Clock size={13} /> {t('recommendation.timingBadge')}
                   </span>
+                  <ListenButton
+                    id="rec-timing"
+                    text={`${decisionHeadline}. ${decisionReason}`}
+                    compact
+                  />
                 </div>
                 <h2 style={{ color: 'var(--color-forest)', fontSize: 'var(--text-2xl)' }}>
-                  {sellDecision.headline}
+                  {decisionHeadline}
                 </h2>
-                <p className="text-sm mt-3">{sellDecision.reason}</p>
+                <p className="text-sm mt-3">{decisionReason}</p>
 
                 <div
                   className="mt-4"
@@ -148,23 +266,26 @@ export default function RecommendationPage() {
                   }}
                 >
                   <div className="flex items-center gap-2 text-xs text-gold font-semibold">
-                    <Info size={13} /> Price Estimates Notice
+                    <Info size={13} /> {t('recommendation.estimateNoticeTitle')}
                   </div>
-                  <p className="text-xs text-muted mt-1">
-                    Future prices are illustrative estimates—never guaranteed. Confirm real mandi rates locally before deciding to store your produce.
-                  </p>
+                  <p className="text-xs text-muted mt-1">{t('recommendation.estimateNoticeText')}</p>
                 </div>
               </div>
 
               {runnerUpMarket && (
                 <div style={{ borderTop: '1px solid var(--color-border)', paddingTop: 'var(--space-4)' }}>
                   <div className="text-xs text-light font-semibold" style={{ textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                    #2 Second-Best Market (Runner-Up)
+                    {t('recommendation.runnerUpLabel')}
                   </div>
                   <div className="flex items-center justify-between gap-2 mt-1">
                     <div>
                       <div className="font-semibold text-charcoal">{runnerUpMarket.name}</div>
-                      <div className="text-xs text-muted">{runnerUpMarket.distanceKm} km away • {runnerUpMarket.type}</div>
+                      <div className="text-xs text-muted">
+                        {t('common.kmAway', { km: runnerUpMarket.distanceKm })} •{' '}
+                        {t(`marketTypes.${runnerUpMarket.type}`) !== `marketTypes.${runnerUpMarket.type}`
+                          ? t(`marketTypes.${runnerUpMarket.type}`)
+                          : runnerUpMarket.type}
+                      </div>
                     </div>
                     <div className="font-bold text-forest tabular-nums" style={{ fontSize: 'var(--text-lg)' }}>
                       {formatCurrency(runnerUpMarket.netProceeds)}
@@ -175,62 +296,62 @@ export default function RecommendationPage() {
             </aside>
           </div>
 
-          {/* 5: Sell Now vs Wait Comparison */}
+          {/* Sell Now vs Wait Comparison */}
           <section className="card mb-6">
             <div className="card-header">
               <div>
-                <h2 className="card-title">Sell Now vs. Wait Comparison</h2>
+                <h2 className="card-title">{t('recommendation.compareSectionTitle')}</h2>
                 <p className="card-subtitle">
-                  Comparing immediate sale against waiting at {bestMarket.name} (includes storage &amp; spoilage estimates)
+                  {t('recommendation.compareSectionSubtitle', { market: bestMarket.name })}
                 </p>
               </div>
-              <span className="badge badge-gold">Estimated Projection</span>
+              <span className="badge badge-gold">{t('recommendation.estimatedProjection')}</span>
             </div>
 
             <div className="sell-compare-grid">
               <div className={`sell-option-card${!isWaitRecommended ? ' recommended' : ''}`}>
-                <div className="flex items-center justify-between gap-2 mb-2">
-                  <h3 style={{ fontSize: 'var(--text-lg)' }}>Option A: Sell Now</h3>
+                <div className="flex items-center justify-between gap-2 flex-wrap mb-2">
+                  <h3 style={{ fontSize: 'var(--text-lg)' }}>{t('recommendation.optionA')}</h3>
                   {!isWaitRecommended && (
                     <span className="badge badge-forest">
-                      <CheckCircle2 size={12} /> Safer Choice
+                      <CheckCircle2 size={12} /> {t('recommendation.saferChoice')}
                     </span>
                   )}
                 </div>
                 <div className="font-bold text-forest tabular-nums" style={{ fontSize: 'var(--text-3xl)' }}>
                   {formatCurrency(sellDecision.sellNow.netProceeds)}
                 </div>
-                <p className="text-xs text-muted mb-3">Estimated net proceeds today</p>
+                <p className="text-xs text-muted mb-3">{t('recommendation.optionASub')}</p>
                 <div className="summary-row">
-                  <span className="text-muted">Sample Price</span>
-                  <span className="font-semibold tabular-nums">{formatCurrency(sellDecision.sellNow.pricePerQuintal)}/qtl</span>
+                  <span className="text-muted">{t('recommendation.samplePrice')}</span>
+                  <span className="font-semibold tabular-nums">{formatCurrency(sellDecision.sellNow.pricePerQuintal)}{t('common.perQtl')}</span>
                 </div>
                 <div className="summary-row">
-                  <span className="text-muted">Storage Cost</span>
+                  <span className="text-muted">{t('recommendation.storageCost')}</span>
                   <span className="font-semibold tabular-nums">₹0</span>
                 </div>
                 <div className="summary-row">
-                  <span className="text-muted">Spoilage Est.</span>
+                  <span className="text-muted">{t('recommendation.spoilageEst')}</span>
                   <span className="font-semibold tabular-nums">
                     -{formatCurrency(sellDecision.sellNow.spoilageLoss)} ({sellDecision.sellNow.spoilagePct}%)
                   </span>
                 </div>
                 <div className="summary-row">
-                  <span className="text-muted">Market Risk</span>
-                  <span className="font-semibold text-emerald">Low (locks price today)</span>
+                  <span className="text-muted">{t('recommendation.marketRisk')}</span>
+                  <span className="font-semibold text-emerald">{t('recommendation.riskLow')}</span>
                 </div>
               </div>
 
               <div className={`sell-option-card${isWaitRecommended ? ' recommended' : ''}`}>
-                <div className="flex items-center justify-between gap-2 mb-2">
+                <div className="flex items-center justify-between gap-2 flex-wrap mb-2">
                   <h3 style={{ fontSize: 'var(--text-lg)' }}>
                     {sellDecision.waitOption
-                      ? `Option B: Wait ~${sellDecision.waitOption.waitDays} Days`
-                      : 'Option B: Wait (Not Advised)'}
+                      ? t('recommendation.optionBWait', { days: sellDecision.waitOption.waitDays })
+                      : t('recommendation.optionBNoWait')}
                   </h3>
                   {isWaitRecommended && (
                     <span className="badge badge-forest">
-                      <TrendingUp size={12} /> Potential Upside
+                      <TrendingUp size={12} /> {t('recommendation.potentialUpside')}
                     </span>
                   )}
                 </div>
@@ -246,33 +367,36 @@ export default function RecommendationPage() {
                           sellDecision.estimatedDifference >= 0 ? 'positive' : 'negative'
                         }`}
                       >
-                        {formatSignedCurrency(sellDecision.estimatedDifference)} est.
+                        {formatSignedCurrency(sellDecision.estimatedDifference)}
                       </span>
                     </div>
-                    <p className="text-xs text-muted mb-3">Estimated net proceeds (not guaranteed)</p>
+                    <p className="text-xs text-muted mb-3">{t('recommendation.optionBSub')}</p>
                     <div className="summary-row">
-                      <span className="text-muted">Est. Future Price</span>
-                      <span className="font-semibold tabular-nums">{formatCurrency(sellDecision.waitOption.pricePerQuintal)}/qtl</span>
+                      <span className="text-muted">{t('recommendation.estFuturePrice')}</span>
+                      <span className="font-semibold tabular-nums">{formatCurrency(sellDecision.waitOption.pricePerQuintal)}{t('common.perQtl')}</span>
                     </div>
                     <div className="summary-row">
-                      <span className="text-muted">Storage Cost ({sellDecision.waitOption.waitDays}d)</span>
+                      <span className="text-muted">{t('recommendation.storageCostDays', { days: sellDecision.waitOption.waitDays })}</span>
                       <span className="font-semibold tabular-nums">-{formatCurrency(sellDecision.waitOption.storageCost)}</span>
                     </div>
                     <div className="summary-row">
-                      <span className="text-muted">Spoilage Est.</span>
+                      <span className="text-muted">{t('recommendation.spoilageEst')}</span>
                       <span className="font-semibold tabular-nums">
                         -{formatCurrency(sellDecision.waitOption.spoilageLoss)} ({sellDecision.waitOption.spoilagePct}%)
                       </span>
                     </div>
                     <div className="summary-row">
-                      <span className="text-muted">Market Risk</span>
-                      <span className="font-semibold text-gold">Moderate–High (price may drop)</span>
+                      <span className="text-muted">{t('recommendation.marketRisk')}</span>
+                      <span className="font-semibold text-gold">{t('recommendation.riskModHigh')}</span>
                     </div>
                   </>
                 ) : (
                   <div className="mt-4">
                     <p className="text-sm text-muted">
-                      Waiting is not available or not safe with your current <strong>{cropInput.maxWaitDays}-day limit</strong> and storage setup for {activeCrop.name}. Selling now protects your produce from spoilage.
+                      {t('recommendation.waitNotSafe', {
+                        days: cropInput.maxWaitDays,
+                        crop: activeCrop.name,
+                      })}
                     </p>
                   </div>
                 )}
@@ -280,81 +404,93 @@ export default function RecommendationPage() {
             </div>
           </section>
 
-          {/* 6 & 8: Revenue Breakdown + Price Trend */}
+          {/* Revenue Breakdown + Price Trend */}
           <div className="grid grid-2 mb-6" style={{ alignItems: 'start' }}>
             <section className="card">
               <div className="card-header">
                 <div>
-                  <h2 className="card-title">Estimated Price Trend ({activeCrop.name})</h2>
-                  <p className="card-subtitle">Sample 14-day history &amp; projected estimate (₹/quintal)</p>
+                  <h2 className="card-title">{t('recommendation.trendTitle', { crop: activeCrop.name })}</h2>
+                  <p className="card-subtitle">{t('recommendation.trendSubtitle')}</p>
                 </div>
               </div>
               <PriceTrendChart data={activeCrop.priceHistory} cropName={activeCrop.name} height={250} />
-              <p className="text-xs text-light mt-3">
-                Dashed line marks &ldquo;Today&rdquo;. Points to the right are sample estimates—never guaranteed prices.
-              </p>
+              <p className="text-xs text-light mt-3">{t('recommendation.trendFootnote')}</p>
             </section>
 
             <section className="card">
               <div className="card-header">
                 <div>
-                  <h2 className="card-title">Revenue &amp; Expense Breakdown</h2>
-                  <p className="card-subtitle">Best market ({bestMarket.name}) — Sell Now</p>
+                  <h2 className="card-title">{t('recommendation.revenueTitle')}</h2>
+                  <p className="card-subtitle">{t('recommendation.revenueSubtitle', { market: bestMarket.name })}</p>
                 </div>
+                <ListenButton id="rec-revenue" text={revenueSpeech} compact />
               </div>
               <RevenueBreakdownChart breakdown={bestMarket} height={250} />
               <div className="divider" />
               <div className="expense-grid">
                 <div className="expense-item">
-                  <span className="expense-item-label">Gross Revenue</span>
+                  <span className="expense-item-label">{t('recommendation.grossRevenue')}</span>
                   <span className="expense-item-val tabular-nums text-emerald">{formatCurrency(bestMarket.grossRevenue)}</span>
                 </div>
                 <div className="expense-item">
-                  <span className="expense-item-label">Transport</span>
+                  <span className="expense-item-label">{t('recommendation.transport')}</span>
                   <span className="expense-item-val tabular-nums">-{formatCurrency(bestMarket.transportCost)}</span>
                 </div>
                 <div className="expense-item">
-                  <span className="expense-item-label">Loading &amp; Mandi Fees</span>
+                  <span className="expense-item-label">{t('recommendation.loadingFees')}</span>
                   <span className="expense-item-val tabular-nums">-{formatCurrency(bestMarket.loadingCost + bestMarket.marketFees)}</span>
                 </div>
                 <div className="expense-item">
-                  <span className="expense-item-label">Net Proceeds</span>
+                  <span className="expense-item-label">{t('recommendation.netProceeds')}</span>
                   <span className="expense-item-val tabular-nums text-forest">{formatCurrency(bestMarket.netProceeds)}</span>
                 </div>
               </div>
             </section>
           </div>
 
-          {/* 7 & 8: Why Recommended + Potential Risks */}
+          {/* Why Recommended + Potential Risks */}
           <div className="grid grid-2 mb-6" style={{ alignItems: 'start' }}>
             <section className="card">
-              <h2 className="card-title mb-3">Why {bestMarket.name} Was Recommended</h2>
+              <h2 className="card-title mb-3">{t('recommendation.whyTitle', { market: bestMarket.name })}</h2>
               <div className="flex-col gap-3">
                 <div className="tip-card">
                   <CheckCircle2 size={18} className="text-emerald" style={{ flexShrink: 0, marginTop: 2 }} />
                   <p className="text-sm">
-                    <strong>Highest Net Take-Home:</strong> Even after deducting transport ({formatCurrency(bestMarket.transportCost)}), loading ({formatCurrency(bestMarket.loadingCost)}), and market fees ({formatCurrency(bestMarket.marketFees)}), it ranks #1 among all 5 sample markets.
+                    <strong>{t('recommendation.why1Title')}</strong>{' '}
+                    {t('recommendation.why1Body', {
+                      transport: formatCurrency(bestMarket.transportCost),
+                      loading: formatCurrency(bestMarket.loadingCost),
+                      fees: formatCurrency(bestMarket.marketFees),
+                    })}
                   </p>
                 </div>
                 <div className="tip-card">
                   <CheckCircle2 size={18} className="text-emerald" style={{ flexShrink: 0, marginTop: 2 }} />
                   <p className="text-sm">
-                    <strong>Balanced Distance &amp; Demand:</strong> At {bestMarket.distanceKm} km away with <em>{bestMarket.demandLevel.toLowerCase()}</em> buyer demand, it earns more net money than both the closest local mandi and the farthest terminal market.
+                    <strong>{t('recommendation.why2Title')}</strong>{' '}
+                    {t('recommendation.why2Body', {
+                      km: bestMarket.distanceKm,
+                      demand: (bestMarket.demandLevel || '').toLowerCase(),
+                    })}
                   </p>
                 </div>
                 <div className="tip-card">
                   <CheckCircle2 size={18} className="text-emerald" style={{ flexShrink: 0, marginTop: 2 }} />
                   <p className="text-sm">
-                    <strong>Reliable Payment Window:</strong> Sample payment turnaround is <em>{bestMarket.paymentSpeed}</em>.
+                    <strong>{t('recommendation.why3Title')}</strong>{' '}
+                    {t('recommendation.why3Body', { speed: bestMarket.paymentSpeed })}
                   </p>
                 </div>
               </div>
             </section>
 
             <section className="card">
-              <h2 className="card-title mb-3">Potential Risks of Waiting</h2>
+              <div className="card-header">
+                <h2 className="card-title">{t('recommendation.risksTitle')}</h2>
+                <ListenButton id="rec-risks" text={risksSpeech} compact />
+              </div>
               <div className="flex-col gap-3">
-                {sellDecision.risks.map((risk, idx) => (
+                {localizedRisks.map((risk, idx) => (
                   <div key={idx} className={`risk-item${risk.level === 'high' ? ' high' : ''}`}>
                     <AlertTriangle
                       size={18}
@@ -374,7 +510,7 @@ export default function RecommendationPage() {
             </section>
           </div>
 
-          {/* Dedicated Google Gemini API Future Integration Placeholder */}
+          {/* Dedicated Google Gemini API Advisor */}
           <GeminiAdvisorCard
             crop={activeCrop}
             bestMarket={bestMarket}

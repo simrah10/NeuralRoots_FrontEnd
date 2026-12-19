@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import { HelpCircle } from 'lucide-react';
+import { useI18n } from '../context/I18nContext';
 
-export default function Tooltip({ text, label = 'More information' }) {
+export default function Tooltip({ text, label }) {
   const [open, setOpen] = useState(false);
+  const { t } = useI18n();
 
   return (
     <span
@@ -13,7 +15,7 @@ export default function Tooltip({ text, label = 'More information' }) {
       <button
         type="button"
         className="tooltip-trigger"
-        aria-label={label}
+        aria-label={label || t('common.moreInfo')}
         onFocus={() => setOpen(true)}
         onBlur={() => setOpen(false)}
         onClick={() => setOpen((prev) => !prev)}

@@ -22,16 +22,14 @@ import {
 import { api } from '../services/api';
 import { QUALITY_GRADES, STORAGE_OPTIONS } from '../data/cropsData';
 import { formatQuantity, formatDateReadable } from '../utils/formatters';
+import { useI18n } from '../context/I18nContext';
+import { useSpeech } from '../context/SpeechContext';
+import { getBcp47Locale } from '../i18n';
+import ListenButton from './ListenButton';
 
 const SESSION_STORAGE_KEY = 'neuralroots_crop_session_id';
 const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
 const MAX_MESSAGE_CHARS = 1500;
-
-const INTERVIEW_LANGUAGES = [
-  { code: 'en', label: 'English', bcp47: 'en-IN' },
-  { code: 'hi', label: 'Hindi (हिन्दी)', bcp47: 'hi-IN' },
-  { code: 'te', label: 'Telugu (తెలుగు)', bcp47: 'te-IN' },
-];
 
 const RECORDING_CANDIDATES = [
   { mimeType: 'audio/webm;codecs=opus', ext: 'webm' },
@@ -42,24 +40,10 @@ const RECORDING_CANDIDATES = [
   { mimeType: 'audio/wav', ext: 'wav' },
 ];
 
-const MISSING_FIELD_LABELS = {
-  location: 'Farm location (State & District)',
-  cropId: 'Crop selection',
-  quantity: 'Quantity & unit (kg or quintals)',
-  harvestDate: 'Harvest date',
-  maxWaitDays: 'Maximum wait days (0–90)',
-  storageAvailability: 'Storage availability',
-  qualityGrade: 'Crop quality grade (A, B, or C)',
-};
-
 const HARVEST_STATUS_OPTIONS = [
-  { id: 'harvested', label: 'Harvested & ready' },
-  { id: 'still_growing', label: 'Still growing' },
+  { id: 'harvested', labelKey: 'cropAssistant.harvestedReady' },
+  { id: 'still_growing', labelKey: 'cropAssistant.stillGrowing' },
 ];
-
-function getBcp47(langCode) {
-  return INTERVIEW_LANGUAGES.find((l) => l.code === langCode)?.bcp47 || 'en-IN';
-}
 
 function getExtensionForMime(mimeType) {
   const base = (mimeType || '').split(';')[0].trim().toLowerCase();
@@ -84,96 +68,64 @@ function pickRecorderMimeType() {
   return { mimeType: '', ext: 'webm' };
 }
 
-function formatErrorInfo(err, fallback) {
+function formatErrorInfo(err, t, fallback) {
   const status = typeof err?.status === 'number' ? err.status : null;
   const serverMsg = err?.message;
 
   if (status === 429) {
     return {
       status,
-      title: 'Rate limit or quota reached',
-      message:
-        serverMsg ||
-        'Gemini API quota or rate limit was reached. Wait a moment and retry, or continue with the manual form.',
+      title: t('cropAssistant.errors.rateLimitTitle'),
+      message: serverMsg || t('cropAssistant.errors.rateLimitMsg'),
       code: err?.details?.code || 'quota_exceeded',
     };
   }
   if (status === 504) {
     return {
       status,
-      title: 'Assistant request timed out',
-      message:
-        serverMsg ||
-        'Gemini took too long to respond. Please retry, or continue with the manual form—your answers are kept.',
+      title: t('cropAssistant.errors.timeoutTitle'),
+      message: serverMsg || t('cropAssistant.errors.timeoutMsg'),
       code: err?.details?.code || 'timeout',
     };
   }
   if (status === 502) {
     return {
       status,
-      title: 'Gemini service issue',
-      message:
-        serverMsg ||
-        'Could not get a valid response from Gemini right now. Please retry or continue with the manual form.',
+      title: t('cropAssistant.errors.badGatewayTitle'),
+      message: serverMsg || t('cropAssistant.errors.badGatewayMsg'),
       code: err?.details?.code || 'api_error',
     };
   }
   if (status === 503) {
     return {
       status,
-      title: 'Gemini AI assistant unavailable',
-      message:
-        serverMsg ||
-        'The AI assistant is currently unavailable. Your collected answers are preserved—you can retry or continue with the manual form.',
+      title: t('cropAssistant.errors.unavailableTitle'),
+      message: serverMsg || t('cropAssistant.errors.unavailableMsg'),
       code: err?.details?.code || 'ai_unavailable',
     };
   }
   if (status === 413) {
     return {
       status,
-      title: 'Recording too large',
-      message: serverMsg || 'Audio file exceeds the 10 MB limit. Record a shorter answer or type it.',
+      title: t('cropAssistant.errors.tooLargeTitle'),
+      message: serverMsg || t('cropAssistant.errors.tooLargeMsg'),
       code: 'payload_too_large',
     };
   }
   if (status === 0) {
     return {
       status,
-      title: 'Network connection error',
-      message:
-        serverMsg ||
-        'Unable to reach the backend server. Your collected answers are kept—retry or switch to the manual form.',
+      title: t('cropAssistant.errors.networkTitle'),
+      message: serverMsg || t('cropAssistant.errors.networkMsg'),
       code: 'network_error',
     };
   }
   return {
     status,
-    title: 'Request could not be completed',
-    message: serverMsg || fallback || 'Please try again or continue with the manual form.',
+    title: t('cropAssistant.errors.genericTitle'),
+    message: serverMsg || fallback || t('cropAssistant.errors.genericMsg'),
     code: err?.details?.code || 'request_error',
   };
-}
-
-function getSpeechSupport() {
-  return (
-    typeof window !== 'undefined' &&
-    'speechSynthesis' in window &&
-    typeof window.SpeechSynthesisUtterance !== 'undefined'
-  );
-}
-
-function pickVoiceForLocale(bcp47) {
-  if (!getSpeechSupport()) return null;
-  const voices = window.speechSynthesis.getVoices() || [];
-  if (!voices.length) return null;
-  const target = (bcp47 || 'en-IN').toLowerCase();
-  const baseLang = target.split('-')[0];
-  return (
-    voices.find((v) => (v.lang || '').toLowerCase() === target) ||
-    voices.find((v) => (v.lang || '').toLowerCase().startsWith(`${baseLang}-`)) ||
-    voices.find((v) => (v.lang || '').toLowerCase() === baseLang) ||
-    null
-  );
 }
 
 function formatTimer(seconds) {
@@ -194,9 +146,11 @@ export default function CropSessionAssistant({
   onSwitchToManual,
   onConfirmed,
 }) {
-  const initialLang = INTERVIEW_LANGUAGES.some((l) => l.code === language) ? language : 'en';
+  const { t, languages } = useI18n();
+  const { supported: speechSupported, isSpeaking, speakingId, speak, stop: stopSpeech } = useSpeech();
 
-  const [selectedLang, setSelectedLang] = useState(initialLang);
+  const effectiveLang = languages.some((l) => l.code === language) ? language : 'en';
+
   const [session, setSession] = useState(null);
   const [inputText, setInputText] = useState('');
   const [isStarting, setIsStarting] = useState(false);
@@ -206,8 +160,6 @@ export default function CropSessionAssistant({
   const [isRecording, setIsRecording] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
   const [isMuted, setIsMuted] = useState(false);
-  const [isSpeaking, setIsSpeaking] = useState(false);
-  const [speakingMsgId, setSpeakingMsgId] = useState(null);
   const [errorInfo, setErrorInfo] = useState(null);
   const [failedAction, setFailedAction] = useState(null);
   const [confirmErrors, setConfirmErrors] = useState({});
@@ -230,6 +182,7 @@ export default function CropSessionAssistant({
   const initRanRef = useRef(false);
   const mountedRef = useRef(true);
   const lastSpokenIdRef = useRef(null);
+  const prevGlobalLangRef = useRef(effectiveLang);
 
   useEffect(() => {
     sessionRef.current = session;
@@ -239,56 +192,16 @@ export default function CropSessionAssistant({
     mutedRef.current = isMuted;
   }, [isMuted]);
 
-  const stopSpeech = useCallback(() => {
-    if (getSpeechSupport()) {
-      try {
-        window.speechSynthesis.cancel();
-      } catch {
-        // ignore browser speech cancel errors
+  // Reflect global navbar language changes cleanly inside an active session
+  useEffect(() => {
+    if (prevGlobalLangRef.current !== effectiveLang) {
+      prevGlobalLangRef.current = effectiveLang;
+      if (sessionRef.current && sessionRef.current.language !== effectiveLang) {
+        const langNative = languages.find((l) => l.code === effectiveLang)?.native || effectiveLang;
+        setNotice(t('cropAssistant.langChangedNotice', { lang: langNative }));
       }
     }
-    if (mountedRef.current) {
-      setIsSpeaking(false);
-      setSpeakingMsgId(null);
-    }
-  }, []);
-
-  const speakText = useCallback(
-    (text, bcp47, msgId = null, force = false) => {
-      if (!text || (!force && mutedRef.current) || !getSpeechSupport()) return;
-      stopSpeech();
-      try {
-        const utterance = new window.SpeechSynthesisUtterance(text);
-        const locale = bcp47 || getBcp47(sessionRef.current?.language || selectedLang);
-        utterance.lang = locale;
-        const matchedVoice = pickVoiceForLocale(locale);
-        if (matchedVoice) utterance.voice = matchedVoice;
-        utterance.rate = 0.98;
-        utterance.onstart = () => {
-          if (!mountedRef.current) return;
-          setIsSpeaking(true);
-          setSpeakingMsgId(msgId);
-        };
-        utterance.onend = () => {
-          if (!mountedRef.current) return;
-          setIsSpeaking(false);
-          setSpeakingMsgId(null);
-        };
-        utterance.onerror = () => {
-          if (!mountedRef.current) return;
-          setIsSpeaking(false);
-          setSpeakingMsgId(null);
-        };
-        window.speechSynthesis.speak(utterance);
-      } catch {
-        if (mountedRef.current) {
-          setIsSpeaking(false);
-          setSpeakingMsgId(null);
-        }
-      }
-    },
-    [selectedLang, stopSpeech]
-  );
+  }, [effectiveLang, languages, t]);
 
   const stopRecordingTracks = useCallback(() => {
     if (recordTimerRef.current) {
@@ -296,7 +209,7 @@ export default function CropSessionAssistant({
       recordTimerRef.current = null;
     }
     if (mediaStreamRef.current) {
-      mediaStreamRef.current.getTracks().forEach((t) => t.stop());
+      mediaStreamRef.current.getTracks().forEach((tr) => tr.stop());
       mediaStreamRef.current = null;
     }
   }, []);
@@ -320,7 +233,6 @@ export default function CropSessionAssistant({
     };
   }, [stopRecordingTracks, stopSpeech]);
 
-  // Scroll newest message into view
   useEffect(() => {
     threadEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [session?.messages?.length, isSending]);
@@ -336,27 +248,29 @@ export default function CropSessionAssistant({
           // ignore storage errors
         }
       }
-      if (nextSession.language && INTERVIEW_LANGUAGES.some((l) => l.code === nextSession.language)) {
-        setSelectedLang(nextSession.language);
-      }
       if (nextSession.formFields) {
         onSessionFieldsSync(nextSession.formFields, nextSession.fieldSources || {}, explicitCorrections);
       }
 
-      if (shouldAutoSpeak && nextSession.tts?.shouldSpeak && nextSession.tts?.text) {
-        const lastAssistantId = nextSession.lastReply?.id || nextSession.messages?.[nextSession.messages.length - 1]?.id;
+      if (shouldAutoSpeak && !mutedRef.current && nextSession.tts?.shouldSpeak && nextSession.tts?.text) {
+        const lastAssistantId =
+          nextSession.lastReply?.id || nextSession.messages?.[nextSession.messages.length - 1]?.id;
         if (lastAssistantId && lastAssistantId !== lastSpokenIdRef.current) {
           lastSpokenIdRef.current = lastAssistantId;
-          speakText(nextSession.tts.text, nextSession.tts.bcp47, lastAssistantId, false);
+          speak(nextSession.tts.text, {
+            id: lastAssistantId,
+            langOverride: nextSession.language || effectiveLang,
+            bcp47Override: nextSession.tts.bcp47 || getBcp47Locale(nextSession.language || effectiveLang),
+          });
         }
       }
     },
-    [onSessionFieldsSync, speakText]
+    [effectiveLang, onSessionFieldsSync, speak]
   );
 
   const startNewSession = useCallback(
     async (langOverride, { useInitialManual = false } = {}) => {
-      const lang = langOverride || selectedLang;
+      const lang = langOverride || effectiveLang;
       stopSpeech();
       setIsStarting(true);
       setErrorInfo(null);
@@ -381,13 +295,13 @@ export default function CropSessionAssistant({
         applySessionUpdate(started, { shouldAutoSpeak: true });
       } catch (err) {
         if (!mountedRef.current) return;
-        setErrorInfo(formatErrorInfo(err, 'Could not start the Gemini AI Assistant session.'));
+        setErrorInfo(formatErrorInfo(err, t, t('cropAssistant.errors.unavailableMsg')));
         setFailedAction({ type: 'start', payload: { lang, useInitialManual } });
       } finally {
         if (mountedRef.current) setIsStarting(false);
       }
     },
-    [applySessionUpdate, initialManualData, selectedLang, stopSpeech]
+    [applySessionUpdate, effectiveLang, initialManualData, stopSpeech, t]
   );
 
   // Restore existing active session via GET or start a fresh one on first open
@@ -424,7 +338,7 @@ export default function CropSessionAssistant({
               // ignore
             }
           } else {
-            setErrorInfo(formatErrorInfo(err, 'Could not restore your previous AI session.'));
+            setErrorInfo(formatErrorInfo(err, t, t('cropAssistant.errors.networkMsg')));
             setFailedAction({ type: 'restore', payload: { sessionId: savedId } });
             setIsStarting(false);
             return;
@@ -434,11 +348,11 @@ export default function CropSessionAssistant({
         }
       }
 
-      await startNewSession(initialLang, { useInitialManual: true });
+      await startNewSession(effectiveLang, { useInitialManual: true });
     }
 
     initialize();
-  }, [applySessionUpdate, initialLang, startNewSession]);
+  }, [applySessionUpdate, effectiveLang, startNewSession, t]);
 
   const flushPendingPatches = useCallback(async () => {
     if (patchTimerRef.current) {
@@ -483,16 +397,15 @@ export default function CropSessionAssistant({
       return true;
     } catch (err) {
       if (!mountedRef.current) return false;
-      // Keep unsynced edits so farmer can retry without losing anything
       pendingPatchFieldsRef.current = { ...fieldsToSend, ...pendingPatchFieldsRef.current };
       clearsToSend.forEach((k) => pendingClearFieldsRef.current.add(k));
-      const info = formatErrorInfo(err, 'Could not sync your manual edit with the AI session.');
+      const info = formatErrorInfo(err, t, t('cropAssistant.errors.networkMsg'));
       setSyncState('error');
       setSyncError(info.message);
       setFailedAction({ type: 'patch' });
       return false;
     }
-  }, []);
+  }, [t]);
 
   const queuePatch = useCallback(
     (fieldKey, value, { immediate = false } = {}) => {
@@ -567,8 +480,8 @@ export default function CropSessionAssistant({
     if (cleaned.length > MAX_MESSAGE_CHARS) {
       setErrorInfo({
         status: 400,
-        title: 'Message too long',
-        message: `Please keep your message under ${MAX_MESSAGE_CHARS} characters.`,
+        title: t('cropAssistant.errors.messageTooLongTitle'),
+        message: t('cropAssistant.errors.messageTooLongMsg', { max: MAX_MESSAGE_CHARS }),
         code: 'message_too_long',
       });
       return;
@@ -585,7 +498,7 @@ export default function CropSessionAssistant({
       const updated = await api.sendCropSessionMessage({
         sessionId: active.sessionId,
         message: cleaned,
-        language: selectedLang,
+        language: effectiveLang,
       });
       setInputText('');
       const corrections = updated?.turnResult?.correctionFields || [];
@@ -595,7 +508,7 @@ export default function CropSessionAssistant({
       });
     } catch (err) {
       if (!mountedRef.current) return;
-      setErrorInfo(formatErrorInfo(err, 'Could not send your message to Gemini.'));
+      setErrorInfo(formatErrorInfo(err, t, t('cropAssistant.errors.badGatewayMsg')));
       setFailedAction({ type: 'text', payload: { text: cleaned } });
     } finally {
       if (mountedRef.current) setIsSending(false);
@@ -609,8 +522,8 @@ export default function CropSessionAssistant({
     if (audioBlob.size === 0) {
       setErrorInfo({
         status: 400,
-        title: 'No audio captured',
-        message: 'No audio was recorded. Please speak clearly and try again.',
+        title: t('cropAssistant.errors.emptyAudioTitle'),
+        message: t('cropAssistant.errors.emptyAudioMsg'),
         code: 'empty_audio',
       });
       return;
@@ -618,8 +531,8 @@ export default function CropSessionAssistant({
     if (audioBlob.size > MAX_AUDIO_BYTES) {
       setErrorInfo({
         status: 413,
-        title: 'Recording too large',
-        message: 'Audio recording exceeds 10 MB. Please record a shorter answer or type it.',
+        title: t('cropAssistant.errors.tooLargeTitle'),
+        message: t('cropAssistant.errors.tooLargeMsg'),
         code: 'payload_too_large',
       });
       return;
@@ -635,7 +548,7 @@ export default function CropSessionAssistant({
     try {
       const updated = await api.sendCropSessionMessage({
         sessionId: active.sessionId,
-        language: selectedLang,
+        language: effectiveLang,
         audioBlob,
         filename,
       });
@@ -646,7 +559,7 @@ export default function CropSessionAssistant({
       });
     } catch (err) {
       if (!mountedRef.current) return;
-      setErrorInfo(formatErrorInfo(err, 'Could not process your voice recording.'));
+      setErrorInfo(formatErrorInfo(err, t, t('cropAssistant.errors.badGatewayMsg')));
       setFailedAction({ type: 'voice', payload: { audioBlob, filename } });
     } finally {
       if (mountedRef.current) setIsSending(false);
@@ -671,8 +584,8 @@ export default function CropSessionAssistant({
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
       setErrorInfo({
         status: null,
-        title: 'Microphone not supported',
-        message: 'Voice recording is not supported in this browser. Please type your answer instead.',
+        title: t('cropAssistant.errors.micUnsupportedTitle'),
+        message: t('cropAssistant.errors.micUnsupportedMsg'),
         code: 'unsupported_mic',
       });
       return;
@@ -702,8 +615,8 @@ export default function CropSessionAssistant({
           setIsRecording(false);
           setErrorInfo({
             status: null,
-            title: 'Recording failed',
-            message: 'Microphone recording stopped unexpectedly. Please try again or type your answer.',
+            title: t('cropAssistant.errors.micFailedTitle'),
+            message: t('cropAssistant.errors.micFailedMsg'),
             code: 'recorder_error',
           });
         }
@@ -732,9 +645,8 @@ export default function CropSessionAssistant({
       setIsRecording(false);
       setErrorInfo({
         status: null,
-        title: 'Microphone access denied',
-        message:
-          'Please allow microphone permission in your browser settings, or type your answer instead.',
+        title: t('cropAssistant.errors.micDeniedTitle'),
+        message: t('cropAssistant.errors.micDeniedMsg'),
         code: 'mic_denied',
       });
     }
@@ -744,14 +656,13 @@ export default function CropSessionAssistant({
     const active = sessionRef.current;
     stopSpeech();
 
-    // If replaying an older bubble, speak its text directly without altering backend state
     if (messageOverride && messageOverride.id !== active?.lastReply?.id) {
-      speakText(
-        messageOverride.speechText || messageOverride.text,
-        getBcp47(messageOverride.language || selectedLang),
-        messageOverride.id,
-        true
-      );
+      const msgLang = messageOverride.language || effectiveLang;
+      speak(messageOverride.speechText || messageOverride.text, {
+        id: messageOverride.id,
+        langOverride: msgLang,
+        bcp47Override: getBcp47Locale(msgLang),
+      });
       return;
     }
 
@@ -763,12 +674,17 @@ export default function CropSessionAssistant({
     try {
       const res = await api.repeatCropSessionQuestion(active.sessionId);
       const speakPayload = res?.tts?.text || res?.message?.speechText || res?.message?.text;
-      const bcp47 = res?.tts?.bcp47 || getBcp47(res?.language || selectedLang);
+      const msgLang = res?.language || effectiveLang;
+      const bcp47 = res?.tts?.bcp47 || getBcp47Locale(msgLang);
       if (speakPayload) {
-        if (!getSpeechSupport()) {
-          setNotice(`Current question: ${speakPayload}`);
+        if (!speechSupported) {
+          setNotice(t('cropAssistant.currentQuestionNotice', { text: speakPayload }));
         } else {
-          speakText(speakPayload, bcp47, res?.message?.id || 'repeat', true);
+          speak(speakPayload, {
+            id: res?.message?.id || 'repeat',
+            langOverride: msgLang,
+            bcp47Override: bcp47,
+          });
         }
       }
       if (res?.progress) {
@@ -776,7 +692,7 @@ export default function CropSessionAssistant({
       }
     } catch (err) {
       if (!mountedRef.current) return;
-      setErrorInfo(formatErrorInfo(err, 'Could not replay the last question.'));
+      setErrorInfo(formatErrorInfo(err, t, t('cropAssistant.errors.genericMsg')));
       setFailedAction({ type: 'repeat' });
     } finally {
       if (mountedRef.current) setIsRepeating(false);
@@ -829,7 +745,7 @@ export default function CropSessionAssistant({
       const result = await api.confirmCropSession(active.sessionId, {
         confirmed: true,
         overrides,
-        language: selectedLang,
+        language: effectiveLang,
         sortBy: 'netProceeds',
       });
 
@@ -867,12 +783,7 @@ export default function CropSessionAssistant({
       if (details?.submission) {
         setSession((prev) => (prev ? { ...prev, submission: details.submission } : prev));
       }
-      setErrorInfo(
-        formatErrorInfo(
-          err,
-          'Please complete the highlighted required details before comparing markets.'
-        )
-      );
+      setErrorInfo(formatErrorInfo(err, t, t('cropAssistant.requiredMissingTitle')));
       setFailedAction({ type: 'confirm' });
     } finally {
       if (mountedRef.current) setIsConfirming(false);
@@ -898,10 +809,10 @@ export default function CropSessionAssistant({
           } catch {
             // ignore
           }
-          await startNewSession(selectedLang, { useInitialManual: true });
+          await startNewSession(effectiveLang, { useInitialManual: true });
         }
       } catch (err) {
-        setErrorInfo(formatErrorInfo(err, 'Could not restore your previous AI session.'));
+        setErrorInfo(formatErrorInfo(err, t, t('cropAssistant.errors.networkMsg')));
         setFailedAction({ type: 'restore', payload });
       } finally {
         if (mountedRef.current) setIsStarting(false);
@@ -922,7 +833,6 @@ export default function CropSessionAssistant({
   }
 
   function handleLanguageSelect(newLang) {
-    setSelectedLang(newLang);
     onLanguageChange(newLang);
     stopSpeech();
     if (!session) {
@@ -930,11 +840,8 @@ export default function CropSessionAssistant({
       return;
     }
     if (session.language !== newLang) {
-      setNotice(
-        `Reply language changed to ${
-          INTERVIEW_LANGUAGES.find((l) => l.code === newLang)?.label || newLang
-        }. Your next message will use this language.`
-      );
+      const langNative = languages.find((l) => l.code === newLang)?.native || newLang;
+      setNotice(t('cropAssistant.langChangedNotice', { lang: langNative }));
     }
   }
 
@@ -953,7 +860,7 @@ export default function CropSessionAssistant({
     } catch {
       // ignore
     }
-    startNewSession(selectedLang, { useInitialManual: false });
+    startNewSession(effectiveLang, { useInitialManual: false });
   }
 
   const cropOptions = useMemo(() => {
@@ -977,21 +884,28 @@ export default function CropSessionAssistant({
       Boolean(progress?.allStepsAddressed));
 
   const displayCropName =
-    cropOptions.find((c) => c.id === form.cropId)?.name || form.cropName || 'Not set yet';
-  const displayGrade =
-    QUALITY_GRADES.find((g) => g.id === form.qualityGrade)?.label || form.gradeLabel || 'Not set yet';
-  const displayStorage =
-    STORAGE_OPTIONS.find((s) => s.id === form.storageAvailability)?.label || 'Not set yet';
+    cropOptions.find((c) => c.id === form.cropId)?.name || form.cropName || t('common.notSetYet');
+  const gradeKey = form.qualityGrade ? `grades.${form.qualityGrade}.label` : '';
+  const displayGrade = form.qualityGrade
+    ? (t(gradeKey) !== gradeKey ? t(gradeKey) : form.qualityGrade)
+    : form.gradeLabel || t('common.notSetYet');
+  const storageKey = form.storageAvailability ? `storage.${form.storageAvailability}.label` : '';
+  const displayStorage = form.storageAvailability
+    ? (t(storageKey) !== storageKey ? t(storageKey) : form.storageAvailability)
+    : t('common.notSetYet');
   const composedLocation =
     [form.market, form.district, form.state].filter(Boolean).join(', ') || form.location || '';
 
+  const confirmReviewSpeech = `${t('cropAssistant.confirmTitle')}. ${t('cropAssistant.cropAndQty')}: ${displayCropName}${
+    form.quantity !== '' && form.unit ? `, ${formatQuantity(form.quantity, form.unit, t)}` : ''
+  }. ${t('cropAssistant.locationAndMandi')}: ${composedLocation || t('cropAssistant.notProvidedYet')}. ${displayStorage}. ${displayGrade}.`;
+
   const isBusy = isStarting || isSending || isConfirming;
-  const speechSupported = getSpeechSupport();
 
   return (
     <div className="ai-session-stack">
       {/* Main Conversational Card */}
-      <section className="ai-chat-card" aria-label="Gemini AI crop interview assistant">
+      <section className="ai-chat-card" aria-label={t('cropAssistant.cardAria')}>
         {/* Header */}
         <div className="ai-chat-header">
           <div className="flex items-center gap-3">
@@ -1000,27 +914,25 @@ export default function CropSessionAssistant({
             </span>
             <div>
               <h2 style={{ fontSize: 'var(--text-lg)', color: 'var(--color-forest)' }}>
-                Gemini AI Crop Assistant
+                {t('cropAssistant.title')}
               </h2>
-              <p className="text-xs text-muted">
-                One question at a time • Voice or text in English, Hindi &amp; Telugu
-              </p>
+              <p className="text-xs text-muted">{t('cropAssistant.subtitle')}</p>
             </div>
           </div>
 
           <div className="ai-header-controls">
             <label htmlFor="crop-ai-lang" className="ai-lang-pill">
               <Globe size={14} className="text-forest" />
-              <span className="sr-only">Interview language</span>
+              <span className="sr-only">{t('cropAssistant.langAria')}</span>
               <select
                 id="crop-ai-lang"
-                value={selectedLang}
+                value={effectiveLang}
                 onChange={(e) => handleLanguageSelect(e.target.value)}
                 disabled={isStarting}
               >
-                {INTERVIEW_LANGUAGES.map((l) => (
+                {languages.map((l) => (
                   <option key={l.code} value={l.code}>
-                    {l.label}
+                    {l.native}
                   </option>
                 ))}
               </select>
@@ -1030,12 +942,12 @@ export default function CropSessionAssistant({
               type="button"
               className={`btn btn-sm ${isMuted ? 'btn-outline' : 'btn-subtle'}`}
               onClick={handleToggleMute}
-              title={isMuted ? 'Unmute automatic speech' : 'Mute automatic speech'}
+              title={isMuted ? t('cropAssistant.unmuteTitle') : t('cropAssistant.muteTitle')}
               aria-pressed={isMuted}
               disabled={!speechSupported}
             >
               {isMuted ? <VolumeX size={15} /> : <Volume2 size={15} />}
-              <span>{isMuted ? 'Muted' : 'Voice On'}</span>
+              <span>{isMuted ? t('cropAssistant.muted') : t('cropAssistant.voiceOn')}</span>
             </button>
 
             {isSpeaking && (
@@ -1043,9 +955,9 @@ export default function CropSessionAssistant({
                 type="button"
                 className="btn btn-sm btn-outline"
                 onClick={stopSpeech}
-                aria-label="Stop speaking"
+                aria-label={t('a11y.stopAria')}
               >
-                <StopCircle size={15} /> Stop
+                <StopCircle size={15} /> {t('common.stop')}
               </button>
             )}
 
@@ -1055,9 +967,9 @@ export default function CropSessionAssistant({
                 className="btn btn-sm btn-ghost"
                 onClick={() => setPendingRestartConfirm(true)}
                 disabled={isBusy}
-                title="Start a new interview session"
+                title={t('cropAssistant.newChatTitle')}
               >
-                <PlusCircle size={15} /> New Chat
+                <PlusCircle size={15} /> {t('cropAssistant.newChat')}
               </button>
             )}
           </div>
@@ -1066,23 +978,17 @@ export default function CropSessionAssistant({
         {/* Confirm Restart Inline Prompt */}
         {pendingRestartConfirm && (
           <div className="ai-inline-confirm" role="alert">
-            <span className="text-sm text-charcoal">
-              Start a fresh Gemini interview? Current chat history will be replaced.
-            </span>
+            <span className="text-sm text-charcoal">{t('cropAssistant.restartPrompt')}</span>
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                className="btn btn-sm btn-primary"
-                onClick={handleRestartSession}
-              >
-                Start Fresh
+              <button type="button" className="btn btn-sm btn-primary" onClick={handleRestartSession}>
+                {t('cropAssistant.startFresh')}
               </button>
               <button
                 type="button"
                 className="btn btn-sm btn-ghost"
                 onClick={() => setPendingRestartConfirm(false)}
               >
-                Cancel
+                {t('common.cancel')}
               </button>
             </div>
           </div>
@@ -1090,19 +996,23 @@ export default function CropSessionAssistant({
 
         {/* Progress Bar */}
         {progress && (
-          <div className="ai-progress-strip" role="region" aria-label="Interview progress">
+          <div className="ai-progress-strip" role="region" aria-label={t('cropAssistant.progressAria')}>
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="badge badge-forest">{progress.progressLabel}</span>
                 {progress.nextStep?.label && (
                   <span className="text-xs text-muted font-semibold">
-                    Current topic: {progress.nextStep.label}
-                    {progress.nextStep.required === false ? ' (optional)' : ''}
+                    {t('cropAssistant.currentTopic', { label: progress.nextStep.label })}
+                    {progress.nextStep.required === false ? ` ${t('cropAssistant.optionalTag')}` : ''}
                   </span>
                 )}
               </div>
               <span className="text-xs text-muted font-semibold tabular-nums">
-                {progress.completedCount} / {progress.totalSteps} answered ({progressPct}%)
+                {t('cropAssistant.answeredCount', {
+                  done: progress.completedCount,
+                  total: progress.totalSteps,
+                  pct: progressPct,
+                })}
               </span>
             </div>
             <div
@@ -1137,7 +1047,7 @@ export default function CropSessionAssistant({
                       onClick={handleRetry}
                       disabled={isBusy || isRepeating}
                     >
-                      <RefreshCw size={14} /> Retry
+                      <RefreshCw size={14} /> {t('common.retry')}
                     </button>
                   )}
                   <button
@@ -1145,10 +1055,10 @@ export default function CropSessionAssistant({
                     className="btn btn-sm btn-outline"
                     onClick={() => {
                       stopSpeech();
-                      onSwitchToManual('Switched to manual entry. All collected answers are kept.');
+                      onSwitchToManual(t('cropDetails.switchedToManual'));
                     }}
                   >
-                    Continue with Manual Form
+                    {t('cropAssistant.continueManual')}
                   </button>
                 </div>
               </div>
@@ -1166,7 +1076,7 @@ export default function CropSessionAssistant({
               style={{ minHeight: 28, padding: '0 8px' }}
               onClick={() => setNotice(null)}
             >
-              Dismiss
+              {t('common.dismiss')}
             </button>
           </div>
         )}
@@ -1178,9 +1088,9 @@ export default function CropSessionAssistant({
               <Loader2 size={24} className="text-forest spin-icon" />
               <div>
                 <div className="font-semibold text-sm text-forest">
-                  Starting your Gemini AI crop interview...
+                  {t('cropAssistant.startingTitle')}
                 </div>
-                <p className="text-xs text-muted">Connecting to backend assistant service.</p>
+                <p className="text-xs text-muted">{t('cropAssistant.startingDesc')}</p>
               </div>
             </div>
           )}
@@ -1190,28 +1100,26 @@ export default function CropSessionAssistant({
               <Sparkles size={22} className="text-emerald" />
               <div>
                 <div className="font-semibold text-sm text-charcoal">
-                  Session has not started yet
+                  {t('cropAssistant.notStartedTitle')}
                 </div>
-                <p className="text-xs text-muted mt-1">
-                  Retry connecting to Gemini AI or continue with the manual Sell My Crop form.
-                </p>
+                <p className="text-xs text-muted mt-1">{t('cropAssistant.notStartedDesc')}</p>
                 <div className="flex items-center gap-2 flex-wrap mt-3">
                   <button
                     type="button"
                     className="btn btn-sm btn-primary"
-                    onClick={() => startNewSession(selectedLang, { useInitialManual: true })}
+                    onClick={() => startNewSession(effectiveLang, { useInitialManual: true })}
                   >
-                    Start AI Assistant
+                    {t('cropAssistant.startBtn')}
                   </button>
                   <button
                     type="button"
                     className="btn btn-sm btn-outline"
                     onClick={() => {
                       stopSpeech();
-                      onSwitchToManual('Using the manual Sell My Crop form.');
+                      onSwitchToManual(t('cropDetails.usingManualForm'));
                     }}
                   >
-                    Use Manual Form
+                    {t('cropAssistant.useManualForm')}
                   </button>
                 </div>
               </div>
@@ -1220,20 +1128,17 @@ export default function CropSessionAssistant({
 
           {session?.messages?.map((msg) => {
             const isAssistant = msg.role === 'assistant';
-            const isThisSpeaking = isSpeaking && speakingMsgId === msg.id;
+            const isThisSpeaking = isSpeaking && speakingId === msg.id;
             return (
-              <div
-                key={msg.id}
-                className={`ai-msg-row ${isAssistant ? 'assistant' : 'user'}`}
-              >
+              <div key={msg.id} className={`ai-msg-row ${isAssistant ? 'assistant' : 'user'}`}>
                 <div className={`ai-msg-bubble ${isAssistant ? 'ai-bubble-assistant' : 'ai-bubble-user'}`}>
                   <div className="ai-msg-meta">
                     <span className="font-semibold">
                       {isAssistant
-                        ? 'Gemini AI Assistant'
+                        ? t('cropAssistant.assistantLabel')
                         : msg.inputMode === 'voice'
-                        ? 'You (Voice transcript)'
-                        : 'You'}
+                        ? t('cropAssistant.youVoice')
+                        : t('cropAssistant.you')}
                     </span>
                     {isAssistant && (
                       <button
@@ -1241,18 +1146,18 @@ export default function CropSessionAssistant({
                         className="ai-replay-btn"
                         onClick={() => handleRepeatQuestion(msg)}
                         disabled={isRepeating}
-                        aria-label="Replay this message"
-                        title="Replay spoken question"
+                        aria-label={t('cropAssistant.replayAria')}
+                        title={t('cropAssistant.replayTitle')}
                       >
                         {isThisSpeaking ? <Volume2 size={13} /> : <RotateCcw size={13} />}
-                        <span>{isThisSpeaking ? 'Speaking' : 'Replay'}</span>
+                        <span>{isThisSpeaking ? t('a11y.speaking') : t('cropAssistant.replay')}</span>
                       </button>
                     )}
                   </div>
                   <p className="ai-msg-text">{msg.text}</p>
                   {!isAssistant && Array.isArray(msg.extractedFields) && msg.extractedFields.length > 0 && (
                     <div className="ai-extracted-hint">
-                      Updated: {msg.extractedFields.join(', ')}
+                      {t('cropAssistant.updatedFields', { fields: msg.extractedFields.join(', ') })}
                     </div>
                   )}
                 </div>
@@ -1264,7 +1169,7 @@ export default function CropSessionAssistant({
             <div className="ai-msg-row assistant">
               <div className="ai-msg-bubble ai-bubble-assistant ai-thinking-bubble">
                 <Loader2 size={16} className="spin-icon text-forest" />
-                <span className="text-sm text-muted">Gemini is listening &amp; updating your form...</span>
+                <span className="text-sm text-muted">{t('cropAssistant.thinking')}</span>
               </div>
             </div>
           )}
@@ -1276,7 +1181,7 @@ export default function CropSessionAssistant({
         {suggestedMarkets.length > 0 && (
           <div className="ai-suggested-strip">
             <div className="text-xs font-semibold text-forest flex items-center gap-1 mb-2">
-              <MapPin size={13} /> Suggested mandis near your location (tap to choose):
+              <MapPin size={13} /> {t('cropAssistant.suggestedTitle')}
             </div>
             <div className="quick-chips">
               {suggestedMarkets.map((mkt) => {
@@ -1303,9 +1208,9 @@ export default function CropSessionAssistant({
             <div className="ai-recording-bar" role="status">
               <span className="ai-rec-dot" aria-hidden="true" />
               <span className="text-sm font-semibold">
-                Recording answer… {formatTimer(recordSeconds)}
+                {t('cropAssistant.recordingStatus', { time: formatTimer(recordSeconds) })}
               </span>
-              <span className="text-xs text-muted">Tap Stop to upload</span>
+              <span className="text-xs text-muted">{t('cropAssistant.tapStopUpload')}</span>
             </div>
           )}
 
@@ -1317,7 +1222,7 @@ export default function CropSessionAssistant({
             }}
           >
             <label htmlFor="crop-ai-input" className="sr-only">
-              Type your answer to Gemini AI Assistant
+              {t('cropAssistant.inputAria')}
             </label>
             <input
               id="crop-ai-input"
@@ -1326,8 +1231,8 @@ export default function CropSessionAssistant({
               style={{ flex: '1 1 200px', minHeight: 48 }}
               placeholder={
                 session
-                  ? 'Type your answer (English, Hindi, or Telugu)...'
-                  : 'Start a session to chat...'
+                  ? t('cropAssistant.inputPlaceholder')
+                  : t('cropAssistant.inputDisabledPlaceholder')
               }
               maxLength={MAX_MESSAGE_CHARS}
               value={inputText}
@@ -1345,11 +1250,11 @@ export default function CropSessionAssistant({
               style={{ minHeight: 48 }}
               onClick={handleToggleRecording}
               disabled={!session || isBusy}
-              aria-label={isRecording ? 'Stop recording and send audio' : 'Record voice answer'}
-              title={isRecording ? 'Stop recording and send' : 'Speak your answer'}
+              aria-label={isRecording ? t('cropAssistant.stopRecordAria') : t('cropAssistant.startRecordAria')}
+              title={isRecording ? t('cropAssistant.stopRecordAria') : t('cropAssistant.startRecordAria')}
             >
               {isRecording ? <Square size={17} /> : <Mic size={18} />}
-              <span className="ai-btn-label">{isRecording ? 'Stop' : 'Speak'}</span>
+              <span className="ai-btn-label">{isRecording ? t('common.stop') : t('common.speak')}</span>
             </button>
 
             <button
@@ -1357,10 +1262,10 @@ export default function CropSessionAssistant({
               className="btn btn-primary"
               style={{ minHeight: 48 }}
               disabled={!session || isBusy || isRecording || !inputText.trim()}
-              aria-label="Send message"
+              aria-label={t('cropAssistant.sendAria')}
             >
               {isSending ? <Loader2 size={17} className="spin-icon" /> : <Send size={17} />}
-              <span className="ai-btn-label">Send</span>
+              <span className="ai-btn-label">{t('common.send')}</span>
             </button>
           </form>
 
@@ -1371,17 +1276,17 @@ export default function CropSessionAssistant({
               onClick={() => handleRepeatQuestion()}
               disabled={!session?.lastReply || isRepeating || isRecording}
             >
-              <RotateCcw size={14} /> {isRepeating ? 'Loading…' : 'Repeat question'}
+              <RotateCcw size={14} /> {isRepeating ? t('cropAssistant.loadingShort') : t('cropAssistant.repeatQuestion')}
             </button>
             <button
               type="button"
               className="btn btn-sm btn-ghost"
               onClick={() => {
                 stopSpeech();
-                onSwitchToManual('Switched to manual entry. Your answers are preserved.');
+                onSwitchToManual(t('cropDetails.switchedToManual'));
               }}
             >
-              <Edit3 size={14} /> Edit in Step-by-Step Form
+              <Edit3 size={14} /> {t('cropAssistant.editInWizard')}
             </button>
           </div>
         </div>
@@ -1389,22 +1294,21 @@ export default function CropSessionAssistant({
 
       {/* Final Confirmation & Missing-Field Warning Card */}
       {showConfirmPanel && (
-        <section className="card ai-confirm-card" aria-label="Confirm collected crop details">
+        <section className="card ai-confirm-card" aria-label={t('cropAssistant.confirmAria')}>
           <div className="card-header">
             <div>
               <div className="flex items-center gap-2 flex-wrap mb-1">
                 <span className="badge badge-gold">
-                  <CheckCircle2 size={13} /> Final Review
+                  <CheckCircle2 size={13} /> {t('cropAssistant.finalReviewBadge')}
                 </span>
                 {session?.status === 'confirmed' && (
-                  <span className="badge badge-emerald">Approved in chat — click below to submit</span>
+                  <span className="badge badge-emerald">{t('cropAssistant.approvedBadge')}</span>
                 )}
               </div>
-              <h3 className="card-title">Confirm your crop details before comparing markets</h3>
-              <p className="card-subtitle">
-                Nothing is submitted automatically. Check your answers below, fix anything if needed, then click Confirm &amp; Compare Markets.
-              </p>
+              <h3 className="card-title">{t('cropAssistant.confirmTitle')}</h3>
+              <p className="card-subtitle">{t('cropAssistant.confirmSubtitle')}</p>
             </div>
+            <ListenButton id="crop-ai-confirm-summary" text={confirmReviewSpeech} />
           </div>
 
           {(missingForSubmission.length > 0 || Object.keys(confirmErrors).length > 0) && (
@@ -1413,11 +1317,15 @@ export default function CropSessionAssistant({
                 <AlertCircle size={18} style={{ color: 'var(--color-gold-dark)', flexShrink: 0, marginTop: 2 }} />
                 <div>
                   <div className="font-semibold text-sm text-charcoal">
-                    Required details needed before market comparison
+                    {t('cropAssistant.requiredMissingTitle')}
                   </div>
                   <ul className="ai-missing-list">
                     {missingForSubmission.map((key) => (
-                      <li key={key}>{MISSING_FIELD_LABELS[key] || key}</li>
+                      <li key={key}>
+                        {t(`cropAssistant.missingLabels.${key}`) !== `cropAssistant.missingLabels.${key}`
+                          ? t(`cropAssistant.missingLabels.${key}`)
+                          : key}
+                      </li>
                     ))}
                     {Object.entries(confirmErrors)
                       .filter(([k]) => !missingForSubmission.includes(k))
@@ -1433,68 +1341,80 @@ export default function CropSessionAssistant({
           <div className="review-grid mb-4">
             <div className="review-item">
               <div>
-                <div className="text-xs text-light font-semibold">Crop &amp; Quantity</div>
+                <div className="text-xs text-light font-semibold">{t('cropAssistant.cropAndQty')}</div>
                 <div className="font-bold text-forest">
                   {displayCropName}
                   {form.quantity !== '' && form.unit
-                    ? ` • ${formatQuantity(form.quantity, form.unit)}`
-                    : ' • Quantity/unit missing'}
+                    ? ` • ${formatQuantity(form.quantity, form.unit, t)}`
+                    : ` • ${t('cropAssistant.qtyUnitMissing')}`}
                 </div>
               </div>
               <span className="badge badge-neutral">
-                {manualEditedFields.has('cropId') || manualEditedFields.has('quantity') ? 'Edited' : 'AI'}
+                {manualEditedFields.has('cropId') || manualEditedFields.has('quantity')
+                  ? t('cropAssistant.editedBadge')
+                  : t('cropAssistant.aiBadge')}
               </span>
             </div>
 
             <div className="review-item">
               <div>
-                <div className="text-xs text-light font-semibold">Location &amp; Mandi</div>
+                <div className="text-xs text-light font-semibold">{t('cropAssistant.locationAndMandi')}</div>
                 <div className="font-semibold text-charcoal">
-                  {composedLocation || 'Not provided yet'}
+                  {composedLocation || t('cropAssistant.notProvidedYet')}
                 </div>
               </div>
               {session?.skippedOptionalFields?.includes('market') && !form.market && (
-                <span className="badge badge-neutral">Mandi skipped</span>
+                <span className="badge badge-neutral">{t('cropAssistant.mandiSkipped')}</span>
               )}
             </div>
 
             <div className="review-item">
               <div>
-                <div className="text-xs text-light font-semibold">Harvest &amp; Selling Timeline</div>
+                <div className="text-xs text-light font-semibold">{t('cropAssistant.harvestAndTimeline')}</div>
                 <div className="font-semibold text-charcoal">
                   {form.harvestStatus === 'harvested'
-                    ? 'Harvested & ready'
+                    ? t('cropAssistant.harvestedReady')
                     : form.harvestStatus === 'still_growing'
-                    ? 'Still growing'
-                    : 'Status not set'}
+                    ? t('cropAssistant.stillGrowing')
+                    : t('cropAssistant.statusNotSet')}
                   {' • '}
-                  {form.harvestDate ? formatDateReadable(form.harvestDate) : 'Harvest date missing'}
+                  {form.harvestDate
+                    ? formatDateReadable(form.harvestDate)
+                    : t('cropAssistant.harvestDateMissing')}
                 </div>
                 <div className="text-xs text-muted">
-                  Timeline: {form.sellTimeline || 'Not specified'} • Max wait:{' '}
-                  {form.maxWaitDays !== '' ? `${form.maxWaitDays} days` : 'Not set'}
+                  {t('cropAssistant.timelineSummary', {
+                    timeline: form.sellTimeline || t('common.notSpecified'),
+                    days:
+                      form.maxWaitDays !== ''
+                        ? t('common.days', { count: form.maxWaitDays })
+                        : t('common.notSetYet'),
+                  })}
                 </div>
               </div>
             </div>
 
             <div className="review-item">
               <div>
-                <div className="text-xs text-light font-semibold">Storage, Variety &amp; Quality</div>
+                <div className="text-xs text-light font-semibold">{t('cropAssistant.storageVarietyQuality')}</div>
                 <div className="font-semibold text-charcoal">
                   {displayStorage} • {displayGrade}
                 </div>
-                {form.variety && <div className="text-xs text-muted">Variety: {form.variety}</div>}
+                {form.variety && (
+                  <div className="text-xs text-muted">
+                    {t('cropAssistant.varietyLabel', { variety: form.variety })}
+                  </div>
+                )}
               </div>
             </div>
           </div>
 
-          {/* Inline quick-fill for commonly missing fields (harvestDate / qualityGrade) */}
           {(missingForSubmission.includes('harvestDate') || missingForSubmission.includes('qualityGrade')) && (
             <div className="form-grid mb-4">
               {missingForSubmission.includes('harvestDate') && (
                 <div className="form-group">
                   <label htmlFor="confirm-harvest-date" className="form-label">
-                    Harvest date <span className="req">*</span>
+                    {t('cropAssistant.harvestDateField')} <span className="req">*</span>
                   </label>
                   <input
                     id="confirm-harvest-date"
@@ -1514,7 +1434,7 @@ export default function CropSessionAssistant({
               {missingForSubmission.includes('qualityGrade') && (
                 <div className="form-group">
                   <label htmlFor="confirm-quality-grade" className="form-label">
-                    Crop quality grade <span className="req">*</span>
+                    {t('cropAssistant.qualityField')} <span className="req">*</span>
                   </label>
                   <select
                     id="confirm-quality-grade"
@@ -1522,10 +1442,10 @@ export default function CropSessionAssistant({
                     value={form.qualityGrade || ''}
                     onChange={(e) => handleFieldChange('qualityGrade', e.target.value, { immediate: true })}
                   >
-                    <option value="">Select grade...</option>
+                    <option value="">{t('cropAssistant.selectGrade')}</option>
                     {QUALITY_GRADES.map((g) => (
                       <option key={g.id} value={g.id}>
-                        {g.label}
+                        {t(`grades.${g.id}.label`)}
                       </option>
                     ))}
                   </select>
@@ -1545,7 +1465,7 @@ export default function CropSessionAssistant({
               className="btn btn-outline"
               onClick={() => setSessionFieldsOpen(true)}
             >
-              <Edit3 size={16} /> Edit Details Below
+              <Edit3 size={16} /> {t('cropAssistant.editDetailsBelow')}
             </button>
             <button
               type="button"
@@ -1555,11 +1475,11 @@ export default function CropSessionAssistant({
             >
               {isConfirming ? (
                 <>
-                  <Loader2 size={18} className="spin-icon" /> Submitting…
+                  <Loader2 size={18} className="spin-icon" /> {t('cropAssistant.submitting')}
                 </>
               ) : (
                 <>
-                  Confirm &amp; Compare Markets <ArrowRight size={18} />
+                  {t('cropAssistant.confirmAndCompare')} <ArrowRight size={18} />
                 </>
               )}
             </button>
@@ -1568,32 +1488,26 @@ export default function CropSessionAssistant({
       )}
 
       {/* Synchronized Editable Sell My Crop Fields */}
-      <section className="card" aria-label="Synchronized crop form fields">
+      <section className="card" aria-label={t('cropAssistant.syncedTitle')}>
         <div className="flex items-center justify-between gap-3 flex-wrap mb-3">
           <div>
-            <h3 className="card-title">Live Crop Details (Synced with Form)</h3>
-            <p className="card-subtitle">
-              Answers appear here automatically. Edit any field directly—your manual edits stay protected from later AI turns.
-            </p>
+            <h3 className="card-title">{t('cropAssistant.syncedTitle')}</h3>
+            <p className="card-subtitle">{t('cropAssistant.syncedSubtitle')}</p>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
             {syncState === 'saving' && (
               <span className="badge badge-neutral">
-                <Loader2 size={12} className="spin-icon" /> Syncing…
+                <Loader2 size={12} className="spin-icon" /> {t('cropAssistant.syncing')}
               </span>
             )}
             {syncState === 'saved' && (
               <span className="badge badge-emerald">
-                <CheckCircle2 size={12} /> Synced
+                <CheckCircle2 size={12} /> {t('cropAssistant.synced')}
               </span>
             )}
             {syncState === 'error' && (
-              <button
-                type="button"
-                className="btn btn-sm btn-outline"
-                onClick={flushPendingPatches}
-              >
-                <RefreshCw size={13} /> Retry Sync
+              <button type="button" className="btn btn-sm btn-outline" onClick={flushPendingPatches}>
+                <RefreshCw size={13} /> {t('cropAssistant.retrySync')}
               </button>
             )}
             <button
@@ -1601,7 +1515,7 @@ export default function CropSessionAssistant({
               className="btn btn-sm btn-ghost"
               onClick={() => setSessionFieldsOpen((prev) => !prev)}
             >
-              {sessionFieldsOpen ? 'Hide Fields' : 'Show Fields'}
+              {sessionFieldsOpen ? t('cropAssistant.hideFields') : t('cropAssistant.showFields')}
             </button>
           </div>
         </div>
@@ -1617,10 +1531,10 @@ export default function CropSessionAssistant({
             {/* Crop */}
             <div className="form-group">
               <label htmlFor="sync-cropId" className="form-label">
-                Crop
+                {t('cropAssistant.cropField')}
                 {manualEditedFields.has('cropId') && (
                   <span className="ai-lock-tag">
-                    <Lock size={11} /> Edited
+                    <Lock size={11} /> {t('cropAssistant.editedBadge')}
                   </span>
                 )}
               </label>
@@ -1630,7 +1544,7 @@ export default function CropSessionAssistant({
                 value={form.cropId || ''}
                 onChange={(e) => handleCropSelectChange(e.target.value)}
               >
-                <option value="">Not selected yet</option>
+                <option value="">{t('cropAssistant.notSelectedYet')}</option>
                 {cropOptions.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name}
@@ -1642,10 +1556,10 @@ export default function CropSessionAssistant({
             {/* Quantity + Unit */}
             <div className="form-group">
               <label htmlFor="sync-quantity" className="form-label">
-                Quantity &amp; Unit
+                {t('cropAssistant.qtyUnitField')}
                 {(manualEditedFields.has('quantity') || manualEditedFields.has('unit')) && (
                   <span className="ai-lock-tag">
-                    <Lock size={11} /> Edited
+                    <Lock size={11} /> {t('cropAssistant.editedBadge')}
                   </span>
                 )}
               </label>
@@ -1656,19 +1570,19 @@ export default function CropSessionAssistant({
                   min="0"
                   step="any"
                   className="form-control"
-                  placeholder="e.g. 25"
+                  placeholder="25"
                   value={form.quantity === undefined || form.quantity === null ? '' : form.quantity}
                   onChange={(e) => handleFieldChange('quantity', e.target.value)}
                 />
                 <select
-                  aria-label="Quantity unit"
+                  aria-label={t('cropDetails.unitAria')}
                   className="form-control input-addon-select"
                   value={form.unit || ''}
                   onChange={(e) => handleFieldChange('unit', e.target.value, { immediate: true })}
                 >
-                  <option value="">Unit…</option>
-                  <option value="quintals">Quintals</option>
-                  <option value="kg">kg</option>
+                  <option value="">{t('cropAssistant.unitPlaceholder')}</option>
+                  <option value="quintals">{t('common.quintals')}</option>
+                  <option value="kg">{t('common.kg')}</option>
                 </select>
               </div>
             </div>
@@ -1676,10 +1590,10 @@ export default function CropSessionAssistant({
             {/* State */}
             <div className="form-group">
               <label htmlFor="sync-state" className="form-label">
-                State
+                {t('cropAssistant.stateField')}
                 {manualEditedFields.has('state') && (
                   <span className="ai-lock-tag">
-                    <Lock size={11} /> Edited
+                    <Lock size={11} /> {t('cropAssistant.editedBadge')}
                   </span>
                 )}
               </label>
@@ -1687,7 +1601,7 @@ export default function CropSessionAssistant({
                 id="sync-state"
                 type="text"
                 className="form-control"
-                placeholder="e.g. Andhra Pradesh"
+                placeholder={t('cropAssistant.statePlaceholder')}
                 value={form.state || ''}
                 onChange={(e) => handleFieldChange('state', e.target.value)}
               />
@@ -1696,10 +1610,10 @@ export default function CropSessionAssistant({
             {/* District */}
             <div className="form-group">
               <label htmlFor="sync-district" className="form-label">
-                District
+                {t('cropAssistant.districtField')}
                 {manualEditedFields.has('district') && (
                   <span className="ai-lock-tag">
-                    <Lock size={11} /> Edited
+                    <Lock size={11} /> {t('cropAssistant.editedBadge')}
                   </span>
                 )}
               </label>
@@ -1707,7 +1621,7 @@ export default function CropSessionAssistant({
                 id="sync-district"
                 type="text"
                 className="form-control"
-                placeholder="e.g. Prakasam"
+                placeholder={t('cropAssistant.districtPlaceholder')}
                 value={form.district || ''}
                 onChange={(e) => handleFieldChange('district', e.target.value)}
               />
@@ -1716,10 +1630,10 @@ export default function CropSessionAssistant({
             {/* Preferred Mandi */}
             <div className="form-group">
               <label htmlFor="sync-market" className="form-label">
-                Preferred Mandi (optional)
+                {t('cropAssistant.marketField')}
                 {manualEditedFields.has('market') && (
                   <span className="ai-lock-tag">
-                    <Lock size={11} /> Edited
+                    <Lock size={11} /> {t('cropAssistant.editedBadge')}
                   </span>
                 )}
               </label>
@@ -1728,7 +1642,7 @@ export default function CropSessionAssistant({
                 type="text"
                 list="sync-suggested-markets"
                 className="form-control"
-                placeholder="e.g. Darsi APMC"
+                placeholder={t('cropAssistant.marketPlaceholder')}
                 value={form.market || ''}
                 onChange={(e) => handleFieldChange('market', e.target.value)}
               />
@@ -1742,10 +1656,10 @@ export default function CropSessionAssistant({
             {/* Harvest Status */}
             <div className="form-group">
               <label htmlFor="sync-harvestStatus" className="form-label">
-                Harvest Status
+                {t('cropAssistant.harvestStatusField')}
                 {manualEditedFields.has('harvestStatus') && (
                   <span className="ai-lock-tag">
-                    <Lock size={11} /> Edited
+                    <Lock size={11} /> {t('cropAssistant.editedBadge')}
                   </span>
                 )}
               </label>
@@ -1757,10 +1671,10 @@ export default function CropSessionAssistant({
                   handleFieldChange('harvestStatus', e.target.value, { immediate: true })
                 }
               >
-                <option value="">Not answered yet</option>
+                <option value="">{t('common.notAnsweredYet')}</option>
                 {HARVEST_STATUS_OPTIONS.map((opt) => (
                   <option key={opt.id} value={opt.id}>
-                    {opt.label}
+                    {t(opt.labelKey)}
                   </option>
                 ))}
               </select>
@@ -1769,10 +1683,10 @@ export default function CropSessionAssistant({
             {/* Harvest Date */}
             <div className="form-group">
               <label htmlFor="sync-harvestDate" className="form-label">
-                Harvest Date
+                {t('cropAssistant.harvestDateField')}
                 {manualEditedFields.has('harvestDate') && (
                   <span className="ai-lock-tag">
-                    <Lock size={11} /> Edited
+                    <Lock size={11} /> {t('cropAssistant.editedBadge')}
                   </span>
                 )}
               </label>
@@ -1790,10 +1704,10 @@ export default function CropSessionAssistant({
             {/* Max Wait Days */}
             <div className="form-group">
               <label htmlFor="sync-maxWaitDays" className="form-label">
-                Max Wait Days (0–90)
+                {t('cropAssistant.maxWaitField')}
                 {manualEditedFields.has('maxWaitDays') && (
                   <span className="ai-lock-tag">
-                    <Lock size={11} /> Edited
+                    <Lock size={11} /> {t('cropAssistant.editedBadge')}
                   </span>
                 )}
               </label>
@@ -1803,7 +1717,7 @@ export default function CropSessionAssistant({
                 min="0"
                 max="90"
                 className="form-control"
-                placeholder="0 for today"
+                placeholder={t('cropAssistant.maxWaitPlaceholder')}
                 value={
                   form.maxWaitDays === undefined || form.maxWaitDays === null ? '' : form.maxWaitDays
                 }
@@ -1814,10 +1728,10 @@ export default function CropSessionAssistant({
             {/* Storage */}
             <div className="form-group">
               <label htmlFor="sync-storageAvailability" className="form-label">
-                Storage Availability
+                {t('cropAssistant.storageField')}
                 {manualEditedFields.has('storageAvailability') && (
                   <span className="ai-lock-tag">
-                    <Lock size={11} /> Edited
+                    <Lock size={11} /> {t('cropAssistant.editedBadge')}
                   </span>
                 )}
               </label>
@@ -1829,10 +1743,10 @@ export default function CropSessionAssistant({
                   handleFieldChange('storageAvailability', e.target.value, { immediate: true })
                 }
               >
-                <option value="">Not answered yet</option>
+                <option value="">{t('common.notAnsweredYet')}</option>
                 {STORAGE_OPTIONS.map((opt) => (
                   <option key={opt.id} value={opt.id}>
-                    {opt.label}
+                    {t(`storage.${opt.id}.label`)}
                   </option>
                 ))}
               </select>
@@ -1841,10 +1755,10 @@ export default function CropSessionAssistant({
             {/* Quality Grade */}
             <div className="form-group">
               <label htmlFor="sync-qualityGrade" className="form-label">
-                Quality Grade
+                {t('cropAssistant.qualityField')}
                 {manualEditedFields.has('qualityGrade') && (
                   <span className="ai-lock-tag">
-                    <Lock size={11} /> Edited
+                    <Lock size={11} /> {t('cropAssistant.editedBadge')}
                   </span>
                 )}
               </label>
@@ -1856,10 +1770,10 @@ export default function CropSessionAssistant({
                   handleFieldChange('qualityGrade', e.target.value, { immediate: true })
                 }
               >
-                <option value="">Not set yet</option>
+                <option value="">{t('common.notSetYet')}</option>
                 {QUALITY_GRADES.map((g) => (
                   <option key={g.id} value={g.id}>
-                    {g.label}
+                    {t(`grades.${g.id}.label`)}
                   </option>
                 ))}
               </select>
@@ -1868,10 +1782,10 @@ export default function CropSessionAssistant({
             {/* Variety (optional) */}
             <div className="form-group">
               <label htmlFor="sync-variety" className="form-label">
-                Variety (optional)
+                {t('cropAssistant.varietyField')}
                 {manualEditedFields.has('variety') && (
                   <span className="ai-lock-tag">
-                    <Lock size={11} /> Edited
+                    <Lock size={11} /> {t('cropAssistant.editedBadge')}
                   </span>
                 )}
               </label>
@@ -1879,7 +1793,7 @@ export default function CropSessionAssistant({
                 id="sync-variety"
                 type="text"
                 className="form-control"
-                placeholder="e.g. BPT, Sona Masuri"
+                placeholder={t('cropAssistant.varietyPlaceholder')}
                 value={form.variety || ''}
                 onChange={(e) => handleFieldChange('variety', e.target.value)}
               />
@@ -1888,10 +1802,10 @@ export default function CropSessionAssistant({
             {/* Selling Timeline */}
             <div className="form-group">
               <label htmlFor="sync-sellTimeline" className="form-label">
-                Selling Timeline
+                {t('cropAssistant.timelineField')}
                 {manualEditedFields.has('sellTimeline') && (
                   <span className="ai-lock-tag">
-                    <Lock size={11} /> Edited
+                    <Lock size={11} /> {t('cropAssistant.editedBadge')}
                   </span>
                 )}
               </label>
@@ -1899,7 +1813,7 @@ export default function CropSessionAssistant({
                 id="sync-sellTimeline"
                 type="text"
                 className="form-control"
-                placeholder="e.g. within 5 days"
+                placeholder={t('cropAssistant.timelinePlaceholder')}
                 value={form.sellTimeline || ''}
                 onChange={(e) => handleFieldChange('sellTimeline', e.target.value)}
               />
@@ -1909,7 +1823,7 @@ export default function CropSessionAssistant({
 
         {composedLocation && (
           <div className="field-help-box mt-4 text-xs">
-            <strong>Composed location for comparison:</strong> {composedLocation}
+            <strong>{t('cropAssistant.composedLocation')}</strong> {composedLocation}
           </div>
         )}
       </section>

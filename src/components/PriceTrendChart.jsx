@@ -9,8 +9,9 @@ import {
   ReferenceLine,
 } from 'recharts';
 import { formatCurrency } from '../utils/formatters';
+import { useI18n } from '../context/I18nContext';
 
-function CustomTooltip({ active, payload, label }) {
+function CustomTooltip({ active, payload, label, t }) {
   if (!active || !payload?.length) return null;
   const point = payload[0].payload;
   const isEstimate = point.type === 'estimate';
@@ -28,16 +29,17 @@ function CustomTooltip({ active, payload, label }) {
     >
       <div style={{ fontWeight: 700, color: '#26332C', marginBottom: 2 }}>{label}</div>
       <div style={{ color: '#174D36', fontWeight: 600 }}>
-        {formatCurrency(point.price)} / quintal
+        {formatCurrency(point.price)} {t('charts.perQuintal')}
       </div>
       <div style={{ color: isEstimate ? '#8C6419' : '#526158', fontSize: '0.72rem', marginTop: 2 }}>
-        {isEstimate ? 'Projected estimate (not guaranteed)' : 'Sample historical price'}
+        {isEstimate ? t('charts.projectedEstimate') : t('charts.sampleHistorical')}
       </div>
     </div>
   );
 }
 
 export default function PriceTrendChart({ data, height = 270, cropName = 'Crop' }) {
+  const { t } = useI18n();
   if (!data || data.length === 0) return null;
 
   const prices = data.map((d) => d.price);
@@ -45,7 +47,7 @@ export default function PriceTrendChart({ data, height = 270, cropName = 'Crop' 
   const maxVal = Math.ceil((Math.max(...prices) + 80) / 50) * 50;
 
   return (
-    <div style={{ width: '100%', height }} aria-label={`Price trend chart for ${cropName}`}>
+    <div style={{ width: '100%', height }} aria-label={t('charts.priceTrendAria', { crop: cropName })}>
       <ResponsiveContainer width="100%" height="100%">
         <AreaChart data={data} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
           <defs>
@@ -69,13 +71,13 @@ export default function PriceTrendChart({ data, height = 270, cropName = 'Crop' 
             tickFormatter={(v) => `₹${v}`}
             width={62}
           />
-          <Tooltip content={<CustomTooltip />} />
+          <Tooltip content={<CustomTooltip t={t} />} />
           <ReferenceLine
             x="Today"
             stroke="#D9A441"
             strokeDasharray="4 4"
             strokeWidth={1.5}
-            label={{ value: 'Today', position: 'top', fill: '#8C6419', fontSize: 11, fontWeight: 600 }}
+            label={{ value: t('charts.today'), position: 'top', fill: '#8C6419', fontSize: 11, fontWeight: 600 }}
           />
           <Area
             type="monotone"

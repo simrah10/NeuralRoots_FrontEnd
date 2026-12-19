@@ -2,16 +2,19 @@ import { useState, useMemo, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { RotateCcw, TrendingUp, TrendingDown, Minus, ArrowRight } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { calculateSimulation, TERM_EXPLANATIONS } from '../utils/calculations';
+import { useI18n } from '../context/I18nContext';
+import { calculateSimulation } from '../utils/calculations';
 import { formatCurrency, formatSignedCurrency } from '../utils/formatters';
 import { api } from '../services/api';
 import JourneySteps from '../components/JourneySteps';
 import SampleDataBanner from '../components/SampleDataBanner';
 import RevenueBreakdownChart from '../components/RevenueBreakdownChart';
 import Tooltip from '../components/Tooltip';
+import ListenButton from '../components/ListenButton';
 
 export default function SimulatorPage() {
   const { activeCrop, bestMarket, backendOnline } = useApp();
+  const { t } = useI18n();
 
   const baseline = useMemo(
     () => ({
@@ -87,27 +90,31 @@ export default function SimulatorPage() {
   const qtyMax = Math.max(100, Math.round(baseline.quantityQuintals * 2.5));
   const transportMax = Math.max(10000, Math.round(baseline.transportCost * 3));
 
+  const marketLabel = bestMarket?.name || t('nav.compare');
+  const subtitleText = t('simulator.subtitle', { market: marketLabel, crop: activeCrop.name });
+
   return (
     <div>
       <SampleDataBanner compact />
       <div className="page-wrapper">
         <div className="container">
           <div className="breadcrumb">
-            <Link to="/">Home</Link> / <Link to="/recommendation">Recommendation</Link> / <span>What-If Simulator</span>
+            <Link to="/">{t('common.home')}</Link> / <Link to="/recommendation">{t('simulator.breadcrumbParent')}</Link> / <span>{t('simulator.breadcrumbCurrent')}</span>
           </div>
 
           <JourneySteps activeStep={4} />
 
           <div className="page-header">
             <div>
-              <h1>What-If Earnings Simulator</h1>
-              <p>
-                Explore how changes in selling price, quantity, transport, storage, or spoilage affect your take-home earnings at <strong>{bestMarket?.name || 'the top market'}</strong> ({activeCrop.name}).
-              </p>
+              <h1>{t('simulator.title')}</h1>
+              <p>{subtitleText}</p>
             </div>
-            <button type="button" className="btn btn-outline" onClick={handleReset}>
-              <RotateCcw size={16} /> Reset to Baseline
-            </button>
+            <div className="flex items-center gap-2 flex-wrap">
+              <ListenButton id="sim-intro" text={subtitleText} />
+              <button type="button" className="btn btn-outline" onClick={handleReset}>
+                <RotateCcw size={16} /> {t('simulator.resetBaseline')}
+              </button>
+            </div>
           </div>
 
           <div className="simulator-layout">
@@ -115,18 +122,18 @@ export default function SimulatorPage() {
             <section className="card">
               <div className="card-header">
                 <div>
-                  <h2 className="card-title">Adjust Scenario Inputs</h2>
-                  <p className="card-subtitle">Move sliders or type numbers — results update instantly</p>
+                  <h2 className="card-title">{t('simulator.controlsTitle')}</h2>
+                  <p className="card-subtitle">{t('simulator.controlsSubtitle')}</p>
                 </div>
-                <span className="badge badge-emerald">Interactive</span>
+                <span className="badge badge-emerald">{t('simulator.interactiveBadge')}</span>
               </div>
 
               {/* Selling Price */}
               <div className="sim-control-row">
                 <div className="sim-control-header">
                   <label htmlFor="sim-price" className="form-label">
-                    Selling Price (₹ / quintal)
-                    <Tooltip text="Test what happens if market prices drop or rise from the sample baseline." />
+                    {t('simulator.priceLabel')}
+                    <Tooltip text={t('simulator.priceTooltip')} />
                   </label>
                   <input
                     id="sim-price"
@@ -144,13 +151,13 @@ export default function SimulatorPage() {
                   min={priceMin}
                   max={priceMax}
                   step="10"
-                  aria-label="Selling price slider"
+                  aria-label={t('simulator.priceSliderAria')}
                   value={Math.min(priceMax, Math.max(priceMin, sim.pricePerQuintal))}
                   onChange={(e) => update('pricePerQuintal', e.target.value)}
                 />
                 <div className="flex justify-between text-xs text-light mt-1">
                   <span>{formatCurrency(priceMin)}</span>
-                  <span>Baseline: {formatCurrency(baseline.pricePerQuintal)}</span>
+                  <span>{t('simulator.baseline', { val: formatCurrency(baseline.pricePerQuintal) })}</span>
                   <span>{formatCurrency(priceMax)}</span>
                 </div>
               </div>
@@ -159,8 +166,8 @@ export default function SimulatorPage() {
               <div className="sim-control-row">
                 <div className="sim-control-header">
                   <label htmlFor="sim-qty" className="form-label">
-                    Crop Quantity (quintals)
-                    <Tooltip text="1 quintal = 100 kg. Higher loads increase total sale value and loading costs." />
+                    {t('simulator.qtyLabel')}
+                    <Tooltip text={t('simulator.qtyTooltip')} />
                   </label>
                   <input
                     id="sim-qty"
@@ -178,14 +185,14 @@ export default function SimulatorPage() {
                   min="1"
                   max={qtyMax}
                   step="1"
-                  aria-label="Crop quantity slider"
+                  aria-label={t('simulator.qtySliderAria')}
                   value={Math.min(qtyMax, Math.max(1, sim.quantityQuintals))}
                   onChange={(e) => update('quantityQuintals', e.target.value)}
                 />
                 <div className="flex justify-between text-xs text-light mt-1">
-                  <span>1 qtl</span>
-                  <span>Baseline: {baseline.quantityQuintals.toFixed(1)} qtl</span>
-                  <span>{qtyMax} qtl</span>
+                  <span>1 {t('common.qtl')}</span>
+                  <span>{t('simulator.baseline', { val: `${baseline.quantityQuintals.toFixed(1)} ${t('common.qtl')}` })}</span>
+                  <span>{qtyMax} {t('common.qtl')}</span>
                 </div>
               </div>
 
@@ -193,8 +200,8 @@ export default function SimulatorPage() {
               <div className="sim-control-row">
                 <div className="sim-control-header">
                   <label htmlFor="sim-transport" className="form-label">
-                    Transportation Expenses (₹)
-                    <Tooltip text={TERM_EXPLANATIONS.transportCost} />
+                    {t('simulator.transportLabel')}
+                    <Tooltip text={t('terms.transportCost')} />
                   </label>
                   <input
                     id="sim-transport"
@@ -212,13 +219,13 @@ export default function SimulatorPage() {
                   min="0"
                   max={transportMax}
                   step="100"
-                  aria-label="Transportation expense slider"
+                  aria-label={t('simulator.transportSliderAria')}
                   value={Math.min(transportMax, Math.max(0, sim.transportCost))}
                   onChange={(e) => update('transportCost', e.target.value)}
                 />
                 <div className="flex justify-between text-xs text-light mt-1">
                   <span>₹0</span>
-                  <span>Baseline: {formatCurrency(baseline.transportCost)}</span>
+                  <span>{t('simulator.baseline', { val: formatCurrency(baseline.transportCost) })}</span>
                   <span>{formatCurrency(transportMax)}</span>
                 </div>
               </div>
@@ -227,8 +234,8 @@ export default function SimulatorPage() {
               <div className="sim-control-row">
                 <div className="sim-control-header">
                   <label htmlFor="sim-storage" className="form-label">
-                    Storage Expenses (₹)
-                    <Tooltip text={TERM_EXPLANATIONS.storageCost} />
+                    {t('simulator.storageLabel')}
+                    <Tooltip text={t('terms.storageCost')} />
                   </label>
                   <input
                     id="sim-storage"
@@ -246,12 +253,12 @@ export default function SimulatorPage() {
                   min="0"
                   max="12000"
                   step="100"
-                  aria-label="Storage expense slider"
+                  aria-label={t('simulator.storageSliderAria')}
                   value={Math.min(12000, Math.max(0, sim.storageCost))}
                   onChange={(e) => update('storageCost', e.target.value)}
                 />
                 <div className="flex justify-between text-xs text-light mt-1">
-                  <span>₹0 (No wait)</span>
+                  <span>{t('simulator.noWait')}</span>
                   <span>₹6,000</span>
                   <span>₹12,000</span>
                 </div>
@@ -261,8 +268,8 @@ export default function SimulatorPage() {
               <div className="sim-control-row">
                 <div className="sim-control-header">
                   <label htmlFor="sim-spoilage" className="form-label">
-                    Expected Spoilage (%)
-                    <Tooltip text={TERM_EXPLANATIONS.spoilageLoss} />
+                    {t('simulator.spoilageLabel')}
+                    <Tooltip text={t('terms.spoilageLoss')} />
                   </label>
                   <input
                     id="sim-spoilage"
@@ -281,12 +288,12 @@ export default function SimulatorPage() {
                   min="0"
                   max="25"
                   step="0.5"
-                  aria-label="Expected spoilage percentage slider"
+                  aria-label={t('simulator.spoilageSliderAria')}
                   value={Math.min(25, Math.max(0, sim.spoilagePct))}
                   onChange={(e) => update('spoilagePct', e.target.value)}
                 />
                 <div className="flex justify-between text-xs text-light mt-1">
-                  <span>0% (No loss)</span>
+                  <span>{t('simulator.noLoss')}</span>
                   <span>12.5%</span>
                   <span>25%</span>
                 </div>
@@ -296,8 +303,19 @@ export default function SimulatorPage() {
             {/* Live Result Panel */}
             <aside className="sim-result-panel flex-col gap-5">
               <div className="card card-forest">
-                <div className="text-xs" style={{ color: 'rgba(255,255,255,0.75)' }}>
-                  Simulated Estimated Net Proceeds
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="text-xs" style={{ color: 'rgba(255,255,255,0.75)' }}>
+                    {t('simulator.resultLabel')}
+                  </div>
+                  <ListenButton
+                    id="sim-result"
+                    text={t('simulator.resultSpeech', {
+                      net: formatCurrency(simResult.netProceeds),
+                      diff: formatSignedCurrency(diffNet),
+                    })}
+                    onDark
+                    compact
+                  />
                 </div>
                 <div
                   className="font-bold tabular-nums mt-1"
@@ -319,10 +337,10 @@ export default function SimulatorPage() {
                     ) : (
                       <Minus size={15} />
                     )}
-                    {formatSignedCurrency(diffNet)} vs baseline
+                    {t('simulator.vsBaseline', { diff: formatSignedCurrency(diffNet) })}
                   </span>
                   <span className="text-xs" style={{ color: 'rgba(255,255,255,0.82)' }}>
-                    {formatCurrency(simResult.netPerQuintal)} / quintal net
+                    {t('simulator.netPerQtl', { amount: formatCurrency(simResult.netPerQuintal) })}
                   </span>
                 </div>
 
@@ -331,33 +349,33 @@ export default function SimulatorPage() {
                   style={{ borderTop: '1px solid rgba(255,255,255,0.18)', fontSize: 'var(--text-sm)' }}
                 >
                   <div className="flex justify-between mb-1">
-                    <span style={{ color: 'rgba(255,255,255,0.76)' }}>Baseline Net Proceeds</span>
+                    <span style={{ color: 'rgba(255,255,255,0.76)' }}>{t('simulator.baselineNet')}</span>
                     <span className="tabular-nums font-semibold">{formatCurrency(baselineResult.netProceeds)}</span>
                   </div>
                   <div className="flex justify-between mb-1">
-                    <span style={{ color: 'rgba(255,255,255,0.76)' }}>Gross Sale Value</span>
+                    <span style={{ color: 'rgba(255,255,255,0.76)' }}>{t('simulator.grossValue')}</span>
                     <span className="tabular-nums font-semibold">{formatCurrency(simResult.grossRevenue)}</span>
                   </div>
                   <div className="flex justify-between mb-1">
-                    <span style={{ color: 'rgba(255,255,255,0.76)' }}>Total Deductions</span>
+                    <span style={{ color: 'rgba(255,255,255,0.76)' }}>{t('simulator.totalDeductions')}</span>
                     <span className="tabular-nums font-semibold">-{formatCurrency(simResult.totalExpenses)}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span style={{ color: 'rgba(255,255,255,0.76)' }}>Net Retained Share</span>
+                    <span style={{ color: 'rgba(255,255,255,0.76)' }}>{t('simulator.retainedShare')}</span>
                     <span className="tabular-nums font-semibold">{simResult.profitMarginPct}%</span>
                   </div>
                 </div>
               </div>
 
               <div className="card">
-                <h3 className="card-title mb-3">Visual Scenario Breakdown</h3>
+                <h3 className="card-title mb-3">{t('simulator.visualTitle')}</h3>
                 <RevenueBreakdownChart breakdown={simResult} height={220} />
-                <div className="flex items-center justify-between gap-2 mt-4 pt-4" style={{ borderTop: '1px solid var(--color-border)' }}>
+                <div className="flex items-center justify-between gap-2 flex-wrap mt-4 pt-4" style={{ borderTop: '1px solid var(--color-border)' }}>
                   <button type="button" className="btn btn-subtle btn-sm" onClick={handleReset}>
-                    <RotateCcw size={14} /> Reset
+                    <RotateCcw size={14} /> {t('common.reset')}
                   </button>
                   <Link to="/recommendation" className="btn btn-primary btn-sm">
-                    Back to Recommendation <ArrowRight size={14} />
+                    {t('simulator.backToRec')} <ArrowRight size={14} />
                   </Link>
                 </div>
               </div>

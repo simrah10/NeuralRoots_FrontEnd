@@ -9,6 +9,7 @@ import {
   Cell,
 } from 'recharts';
 import { formatCurrency } from '../utils/formatters';
+import { useI18n } from '../context/I18nContext';
 
 function CustomTooltip({ active, payload }) {
   if (!active || !payload?.length) return null;
@@ -31,18 +32,19 @@ function CustomTooltip({ active, payload }) {
 }
 
 export default function RevenueBreakdownChart({ breakdown, height = 240 }) {
+  const { t } = useI18n();
   if (!breakdown) return null;
 
   const chartData = [
-    { label: 'Gross Sale', value: breakdown.grossRevenue, color: '#258653' },
-    { label: 'Transport', value: breakdown.transportCost, color: '#D9A441' },
-    { label: 'Load & Fees', value: breakdown.loadingCost + breakdown.marketFees, color: '#B58932' },
-    { label: 'Store & Loss', value: breakdown.storageCost + breakdown.spoilageLoss, color: '#A63A3A' },
-    { label: 'Net Proceeds', value: Math.max(0, breakdown.netProceeds), color: '#174D36' },
+    { label: t('charts.grossSale'), value: breakdown.grossRevenue, color: '#258653' },
+    { label: t('charts.transport'), value: breakdown.transportCost, color: '#D9A441' },
+    { label: t('charts.loadAndFees'), value: breakdown.loadingCost + breakdown.marketFees, color: '#B58932' },
+    { label: t('charts.storeAndLoss'), value: breakdown.storageCost + breakdown.spoilageLoss, color: '#A63A3A' },
+    { label: t('charts.netProceeds'), value: Math.max(0, breakdown.netProceeds), color: '#174D36' },
   ];
 
   return (
-    <div style={{ width: '100%', height }} aria-label="Revenue and expenses bar chart">
+    <div style={{ width: '100%', height }} aria-label={t('charts.revenueAria')}>
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={chartData} margin={{ top: 10, right: 12, left: 0, bottom: 0 }}>
           <CartesianGrid strokeDasharray="3 3" stroke="#E8ECE8" vertical={false} />

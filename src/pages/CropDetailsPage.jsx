@@ -16,6 +16,7 @@ import {
   ClipboardList,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { useI18n } from '../context/I18nContext';
 import { CROPS, QUALITY_GRADES, STORAGE_OPTIONS, SAMPLE_LOCATIONS, getCropById } from '../data/cropsData';
 import { DEFAULT_CROP_FORM } from '../data/tipsAndHistory';
 import { validateCropForm } from '../utils/validation';
@@ -24,6 +25,7 @@ import { formatCurrency, formatQuantity, formatDateReadable } from '../utils/for
 import SampleDataBanner from '../components/SampleDataBanner';
 import VoiceInputStub from '../components/VoiceInputStub';
 import CropSessionAssistant from '../components/CropSessionAssistant';
+import ListenButton from '../components/ListenButton';
 import { LoadingState } from '../components/EmptyState';
 
 const EMPTY_AI_FORM = {
@@ -63,12 +65,12 @@ const AI_SYNC_KEYS = [
   'qualityGrade',
 ];
 
-const STEP_TITLES = [
-  'Select your crop',
-  'Enter crop quantity',
-  'Choose your location',
-  'Selling details & storage',
-  'Review & compare markets',
+const STEP_TITLE_KEYS = [
+  'cropDetails.step1Short',
+  'cropDetails.step2Short',
+  'cropDetails.step3Short',
+  'cropDetails.step4Short',
+  'cropDetails.step5Short',
 ];
 
 export default function CropDetailsPage() {
@@ -81,6 +83,7 @@ export default function CropDetailsPage() {
     submitCropComparison,
     applyConfirmedSessionComparison,
   } = useApp();
+  const { t } = useI18n();
   const [entryMode, setEntryMode] = useState('manual'); // manual | assistant
   const [form, setForm] = useState(cropInput);
   const [aiForm, setAiForm] = useState(EMPTY_AI_FORM);
@@ -308,7 +311,7 @@ export default function CropDetailsPage() {
   }
 
   function validateCurrentStep(currentStep) {
-    const allErrors = validateCropForm(form);
+    const allErrors = validateCropForm(form, t);
     const stepFields = {
       1: ['cropId'],
       2: ['quantity'],
@@ -357,7 +360,7 @@ export default function CropDetailsPage() {
   }
 
   function handleCompare() {
-    const allErrors = validateCropForm(form);
+    const allErrors = validateCropForm(form, t);
     if (Object.keys(allErrors).length > 0) {
       setErrors(allErrors);
       if (allErrors.cropId) setStep(1);
@@ -380,6 +383,17 @@ export default function CropDetailsPage() {
   }
 
   const progressPct = Math.round((step / 6) * 100);
+  const cropTip = t(`cropTips.${selectedCrop.id}`) !== `cropTips.${selectedCrop.id}`
+    ? t(`cropTips.${selectedCrop.id}`)
+    : selectedCrop.tip;
+
+  const stepSpeechMap = {
+    1: `${t('cropDetails.step1Title')} ${t('cropDetails.step1Desc')}`,
+    2: `${t('cropDetails.step2Title', { crop: selectedCrop.name })} ${t('cropDetails.step2Desc')}`,
+    3: `${t('cropDetails.step3Title')} ${t('cropDetails.step3Desc')}`,
+    4: `${t('cropDetails.step4Title')} ${t('cropDetails.step4Desc')}`,
+    5: `${t('cropDetails.step5Title')} ${t('cropDetails.step5Desc')}`,
+  };
 
   return (
     <div>
@@ -388,7 +402,7 @@ export default function CropDetailsPage() {
         <div className="container">
           <div className="wizard-shell">
             {/* Entry Mode Switch: Manual Form vs Gemini AI Assistant */}
-            <div className="mode-toggle-card" role="tablist" aria-label="Choose how to enter crop details">
+            <div className="mode-toggle-card" role="tablist" aria-label={t('cropDetails.modeAria')}>
               <button
                 type="button"
                 role="tab"
@@ -398,8 +412,8 @@ export default function CropDetailsPage() {
               >
                 <ClipboardList size={18} />
                 <span>
-                  <strong>Manual Entry</strong>
-                  <small>Step-by-step form</small>
+                  <strong>{t('cropDetails.manualTitle')}</strong>
+                  <small>{t('cropDetails.manualDesc')}</small>
                 </span>
               </button>
               <button
@@ -411,8 +425,8 @@ export default function CropDetailsPage() {
               >
                 <Sparkles size={18} />
                 <span>
-                  <strong>Gemini AI Assistant</strong>
-                  <small>Guided voice or text chat</small>
+                  <strong>{t('cropDetails.aiTitle')}</strong>
+                  <small>{t('cropDetails.aiDesc')}</small>
                 </span>
               </button>
             </div>
@@ -426,7 +440,7 @@ export default function CropDetailsPage() {
                   style={{ minHeight: 30, padding: '0 8px' }}
                   onClick={() => setManualSwitchNotice(null)}
                 >
-                  Dismiss
+                  {t('common.dismiss')}
                 </button>
               </div>
             )}
@@ -447,16 +461,16 @@ export default function CropDetailsPage() {
             ) : (
               <>
                 {/* Simple Progress Indicator */}
-                <div className="wizard-progress-card" role="region" aria-label="Selling progress">
+                <div className="wizard-progress-card" role="region" aria-label={t('cropDetails.progressAria')}>
               <div className="flex items-center justify-between gap-3 flex-wrap">
-                <div>
-                  <span className="badge badge-forest">Step {step} of 6</span>
-                  <span className="font-semibold text-charcoal ml-2" style={{ marginLeft: 10 }}>
-                    {STEP_TITLES[step - 1]}
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="badge badge-forest">{t('cropDetails.stepBadge', { step })}</span>
+                  <span className="font-semibold text-charcoal">
+                    {t(STEP_TITLE_KEYS[step - 1])}
                   </span>
                 </div>
                 <span className="text-sm text-muted font-semibold">
-                  Step 6: Results &amp; Best Market
+                  {t('cropDetails.step6Hint')}
                 </span>
               </div>
               <div
@@ -471,20 +485,22 @@ export default function CropDetailsPage() {
             </div>
 
             {isSubmitting ? (
-              <LoadingState message={`Finding the best market for your ${selectedCrop.name}...`} />
+              <LoadingState message={t('cropDetails.findingBest', { crop: selectedCrop.name })} />
             ) : (
               <div className="wizard-card">
+                <div className="flex justify-end mb-2" style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                  <ListenButton id={`wizard-step-${step}`} text={stepSpeechMap[step]} />
+                </div>
+
                 {/* STEP 1: SELECT CROP */}
                 {step === 1 && (
                   <div>
                     <h1 className="wizard-step-title flex items-center gap-2">
-                      <Sprout size={28} className="text-emerald" /> Which crop do you want to sell?
+                      <Sprout size={28} className="text-emerald" /> {t('cropDetails.step1Title')}
                     </h1>
-                    <p className="wizard-step-desc">
-                      Tap one crop below. We will show nearby market prices for it.
-                    </p>
+                    <p className="wizard-step-desc">{t('cropDetails.step1Desc')}</p>
 
-                    <div className="crop-pick-grid" role="radiogroup" aria-label="Select crop">
+                    <div className="crop-pick-grid" role="radiogroup" aria-label={t('cropDetails.selectCropAria')}>
                       {availableCrops.map((crop) => {
                         const selected = form.cropId === crop.id;
                         return (
@@ -505,11 +521,13 @@ export default function CropDetailsPage() {
                             <span className="text-xs text-muted">{crop.category}</span>
                             {crop.referencePricePerQuintal != null ? (
                               <span className="text-sm font-semibold text-charcoal tabular-nums">
-                                Sample: {formatCurrency(crop.referencePricePerQuintal)} / qtl
+                                {t('cropDetails.samplePerQtl', {
+                                  price: formatCurrency(crop.referencePricePerQuintal),
+                                })}
                               </span>
                             ) : (
                               <span className="text-sm font-semibold text-charcoal">
-                                Mandi dataset crop
+                                {t('cropDetails.mandiDatasetCrop')}
                               </span>
                             )}
                           </button>
@@ -524,7 +542,7 @@ export default function CropDetailsPage() {
                     )}
 
                     <div className="field-help-box mt-6">
-                      <strong>Tip for {selectedCrop.name}:</strong> {selectedCrop.tip}
+                      <strong>{t('cropDetails.tipFor', { crop: selectedCrop.name })}</strong> {cropTip}
                     </div>
                   </div>
                 )}
@@ -533,15 +551,13 @@ export default function CropDetailsPage() {
                 {step === 2 && (
                   <div>
                     <h1 className="wizard-step-title flex items-center gap-2">
-                      <Package size={28} className="text-emerald" /> How much {selectedCrop.name} do you have?
+                      <Package size={28} className="text-emerald" /> {t('cropDetails.step2Title', { crop: selectedCrop.name })}
                     </h1>
-                    <p className="wizard-step-desc">
-                      First pick Quintals or Kilograms, then type the total amount you want to sell.
-                    </p>
+                    <p className="wizard-step-desc">{t('cropDetails.step2Desc')}</p>
 
                     <div className="form-group mb-5">
-                      <span className="form-label">Choose unit</span>
-                      <div className="unit-toggle" role="radiogroup" aria-label="Quantity unit">
+                      <span className="form-label">{t('cropDetails.chooseUnit')}</span>
+                      <div className="unit-toggle" role="radiogroup" aria-label={t('cropDetails.unitAria')}>
                         <button
                           type="button"
                           role="radio"
@@ -549,7 +565,7 @@ export default function CropDetailsPage() {
                           className={`unit-toggle-btn${form.unit === 'quintals' ? ' selected' : ''}`}
                           onClick={() => handleUnitSwitch('quintals')}
                         >
-                          Quintals (100 kg)
+                          {t('cropDetails.quintalsBtn')}
                         </button>
                         <button
                           type="button"
@@ -558,14 +574,17 @@ export default function CropDetailsPage() {
                           className={`unit-toggle-btn${form.unit === 'kg' ? ' selected' : ''}`}
                           onClick={() => handleUnitSwitch('kg')}
                         >
-                          Kilograms (kg)
+                          {t('cropDetails.kgBtn')}
                         </button>
                       </div>
                     </div>
 
                     <div className="form-group">
                       <label htmlFor="quantity" className="form-label">
-                        Enter total {form.unit === 'kg' ? 'kilograms' : 'quintals'} <span className="req">*</span>
+                        {t('cropDetails.enterTotal', {
+                          unit: form.unit === 'kg' ? t('common.kilograms') : t('common.quintals'),
+                        })}{' '}
+                        <span className="req">*</span>
                       </label>
                       <input
                         id="quantity"
@@ -574,7 +593,7 @@ export default function CropDetailsPage() {
                         step="any"
                         className={`form-control${errors.quantity ? ' error' : ''}`}
                         style={{ fontSize: 'var(--text-xl)', minHeight: 58, fontWeight: 600 }}
-                        placeholder={form.unit === 'kg' ? 'Example: 500' : 'Example: 35'}
+                        placeholder={form.unit === 'kg' ? t('cropDetails.exampleKg') : t('cropDetails.exampleQtl')}
                         value={form.quantity}
                         onChange={(e) => updateField('quantity', e.target.value)}
                       />
@@ -584,9 +603,9 @@ export default function CropDetailsPage() {
                         </span>
                       ) : (
                         <div className="field-help-box mt-2">
-                          <strong>Easy guide:</strong> 1 quintal = 100 kg (about 2 standard grain sacks).
+                          <strong>{t('cropDetails.easyGuide')}</strong> {t('cropDetails.easyGuideText')}
                           {Number(form.quantity) > 0 && (
-                            <> Your total is <strong>{toQuintals(form.quantity, form.unit).toFixed(1)} quintals</strong>.</>
+                            <> {t('cropDetails.yourTotal', { qty: toQuintals(form.quantity, form.unit).toFixed(1) })}</>
                           )}
                         </div>
                       )}
@@ -598,15 +617,13 @@ export default function CropDetailsPage() {
                 {step === 3 && (
                   <div>
                     <h1 className="wizard-step-title flex items-center gap-2">
-                      <MapPin size={28} className="text-emerald" /> Where are you selling from?
+                      <MapPin size={28} className="text-emerald" /> {t('cropDetails.step3Title')}
                     </h1>
-                    <p className="wizard-step-desc">
-                      Type your village, town, or district—or tap a nearby city below. We use this to estimate travel distance and vehicle cost.
-                    </p>
+                    <p className="wizard-step-desc">{t('cropDetails.step3Desc')}</p>
 
                     <div className="form-group mb-5">
                       <label htmlFor="location" className="form-label">
-                        Your village, town, or district <span className="req">*</span>
+                        {t('cropDetails.locationLabel')} <span className="req">*</span>
                       </label>
                       <div className="input-with-addon">
                         <input
@@ -615,12 +632,12 @@ export default function CropDetailsPage() {
                           list="location-suggestions"
                           className={`form-control${errors.location ? ' error' : ''}`}
                           style={{ fontSize: 'var(--text-lg)', minHeight: 56 }}
-                          placeholder="Example: Nashik, Maharashtra"
+                          placeholder={t('cropDetails.locationPlaceholder')}
                           value={form.location}
                           onChange={(e) => updateField('location', e.target.value)}
                         />
                         <VoiceInputStub
-                          fieldLabel="location"
+                          fieldLabel={t('cropDetails.reviewLocation')}
                           onTranscript={(transcript) => updateField('location', transcript)}
                         />
                       </div>
@@ -637,7 +654,7 @@ export default function CropDetailsPage() {
                     </div>
 
                     <div>
-                      <div className="text-sm font-semibold text-charcoal mb-2">Or tap a sample location:</div>
+                      <div className="text-sm font-semibold text-charcoal mb-2">{t('cropDetails.orTapSample')}</div>
                       <div className="quick-chips">
                         {SAMPLE_LOCATIONS.map((loc) => {
                           const selected = form.location.trim().toLowerCase() === loc.toLowerCase();
@@ -661,17 +678,15 @@ export default function CropDetailsPage() {
                 {step === 4 && (
                   <div>
                     <h1 className="wizard-step-title flex items-center gap-2">
-                      <Calendar size={28} className="text-emerald" /> A few quick selling details
+                      <Calendar size={28} className="text-emerald" /> {t('cropDetails.step4Title')}
                     </h1>
-                    <p className="wizard-step-desc">
-                      These help us check whether it is safer to sell today or wait a few days.
-                    </p>
+                    <p className="wizard-step-desc">{t('cropDetails.step4Desc')}</p>
 
                     <div className="flex-col gap-6">
                       {/* Quality */}
                       <div className="form-group">
-                        <span className="form-label">Crop quality <span className="req">*</span></span>
-                        <div className="radio-cards" role="radiogroup" aria-label="Crop quality grade">
+                        <span className="form-label">{t('cropDetails.qualityLabel')} <span className="req">*</span></span>
+                        <div className="radio-cards" role="radiogroup" aria-label={t('cropDetails.qualityAria')}>
                           {QUALITY_GRADES.map((grade) => {
                             const selected = form.qualityGrade === grade.id;
                             return (
@@ -683,19 +698,19 @@ export default function CropDetailsPage() {
                                 className={`radio-card${selected ? ' selected' : ''}`}
                                 onClick={() => updateField('qualityGrade', grade.id)}
                               >
-                                <div className="radio-card-title">{grade.label}</div>
-                                <div className="radio-card-desc">{grade.description}</div>
+                                <div className="radio-card-title">{t(`grades.${grade.id}.label`)}</div>
+                                <div className="radio-card-desc">{t(`grades.${grade.id}.description`)}</div>
                               </button>
                             );
                           })}
                         </div>
-                        <span className="form-hint">Better quality crops usually get a higher market price.</span>
+                        <span className="form-hint">{t('cropDetails.qualityHint')}</span>
                       </div>
 
                       {/* Storage */}
                       <div className="form-group">
-                        <span className="form-label">Do you have storage? <span className="req">*</span></span>
-                        <div className="radio-cards" role="radiogroup" aria-label="Storage availability">
+                        <span className="form-label">{t('cropDetails.storageLabel')} <span className="req">*</span></span>
+                        <div className="radio-cards" role="radiogroup" aria-label={t('cropDetails.storageAria')}>
                           {STORAGE_OPTIONS.map((opt) => {
                             const selected = form.storageAvailability === opt.id;
                             return (
@@ -707,15 +722,18 @@ export default function CropDetailsPage() {
                                 className={`radio-card${selected ? ' selected' : ''}`}
                                 onClick={() => updateField('storageAvailability', opt.id)}
                               >
-                                <div className="radio-card-title">{opt.label}</div>
-                                <div className="radio-card-desc">{opt.description}</div>
+                                <div className="radio-card-title">{t(`storage.${opt.id}.label`)}</div>
+                                <div className="radio-card-desc">{t(`storage.${opt.id}.description`)}</div>
                               </button>
                             );
                           })}
                         </div>
                         {selectedCrop.shelfLifeDays?.[form.storageAvailability] != null && (
                           <span className="form-hint">
-                            With your storage, {selectedCrop.name} stays safe for roughly {selectedCrop.shelfLifeDays[form.storageAvailability]} days.
+                            {t('cropDetails.storageSafeHint', {
+                              crop: selectedCrop.name,
+                              days: selectedCrop.shelfLifeDays[form.storageAvailability],
+                            })}
                           </span>
                         )}
                       </div>
@@ -724,7 +742,7 @@ export default function CropDetailsPage() {
                       <div className="form-grid">
                         <div className="form-group">
                           <label htmlFor="harvestDate" className="form-label">
-                            Harvest date <span className="req">*</span>
+                            {t('cropDetails.harvestDateLabel')} <span className="req">*</span>
                           </label>
                           <input
                             id="harvestDate"
@@ -738,13 +756,13 @@ export default function CropDetailsPage() {
                               <AlertCircle size={15} /> {errors.harvestDate}
                             </span>
                           ) : (
-                            <span className="form-hint">The day your crop was harvested.</span>
+                            <span className="form-hint">{t('cropDetails.harvestDateHint')}</span>
                           )}
                         </div>
 
                         <div className="form-group">
                           <label htmlFor="maxWaitDays" className="form-label">
-                            How many days can you wait? <span className="req">*</span>
+                            {t('cropDetails.maxWaitLabel')} <span className="req">*</span>
                           </label>
                           <input
                             id="maxWaitDays"
@@ -760,7 +778,7 @@ export default function CropDetailsPage() {
                               <AlertCircle size={15} /> {errors.maxWaitDays}
                             </span>
                           ) : (
-                            <span className="form-hint">Put 0 if you want to sell today.</span>
+                            <span className="form-hint">{t('cropDetails.maxWaitHint')}</span>
                           )}
                         </div>
                       </div>
@@ -772,61 +790,63 @@ export default function CropDetailsPage() {
                 {step === 5 && (
                   <div>
                     <h1 className="wizard-step-title flex items-center gap-2">
-                      <Scale size={28} className="text-emerald" /> Ready to compare markets
+                      <Scale size={28} className="text-emerald" /> {t('cropDetails.step5Title')}
                     </h1>
-                    <p className="wizard-step-desc">
-                      Check your details below. Tap &ldquo;Edit&rdquo; on any line to change it, or tap <strong>Compare Markets</strong> to see your best option.
-                    </p>
+                    <p className="wizard-step-desc">{t('cropDetails.step5Desc')}</p>
 
                     <div className="review-grid">
                       <div className="review-item">
                         <div>
-                          <div className="text-xs text-light font-semibold">Crop</div>
+                          <div className="text-xs text-light font-semibold">{t('cropDetails.reviewCrop')}</div>
                           <div className="font-bold text-forest" style={{ fontSize: 'var(--text-lg)' }}>
                             {selectedCrop.name}
                           </div>
                         </div>
                         <button type="button" className="btn btn-subtle btn-sm" onClick={() => jumpToStep(1)}>
-                          <Edit3 size={15} /> Edit
+                          <Edit3 size={15} /> {t('common.edit')}
                         </button>
                       </div>
 
                       <div className="review-item">
                         <div>
-                          <div className="text-xs text-light font-semibold">Quantity</div>
+                          <div className="text-xs text-light font-semibold">{t('cropDetails.reviewQty')}</div>
                           <div className="font-bold text-forest" style={{ fontSize: 'var(--text-lg)' }}>
-                            {formatQuantity(form.quantity, form.unit)}
+                            {formatQuantity(form.quantity, form.unit, t)}
                           </div>
                         </div>
                         <button type="button" className="btn btn-subtle btn-sm" onClick={() => jumpToStep(2)}>
-                          <Edit3 size={15} /> Edit
+                          <Edit3 size={15} /> {t('common.edit')}
                         </button>
                       </div>
 
                       <div className="review-item">
                         <div>
-                          <div className="text-xs text-light font-semibold">Location</div>
+                          <div className="text-xs text-light font-semibold">{t('cropDetails.reviewLocation')}</div>
                           <div className="font-bold text-forest" style={{ fontSize: 'var(--text-lg)' }}>
                             {form.location}
                           </div>
                         </div>
                         <button type="button" className="btn btn-subtle btn-sm" onClick={() => jumpToStep(3)}>
-                          <Edit3 size={15} /> Edit
+                          <Edit3 size={15} /> {t('common.edit')}
                         </button>
                       </div>
 
                       <div className="review-item">
                         <div>
-                          <div className="text-xs text-light font-semibold">Selling Details</div>
+                          <div className="text-xs text-light font-semibold">{t('cropDetails.reviewSelling')}</div>
                           <div className="font-semibold text-charcoal">
-                            {selectedGrade?.label} • {selectedStorage?.label}
+                            {selectedGrade ? t(`grades.${selectedGrade.id}.label`) : ''} •{' '}
+                            {selectedStorage ? t(`storage.${selectedStorage.id}.label`) : ''}
                           </div>
                           <div className="text-sm text-muted">
-                            Harvested: {formatDateReadable(form.harvestDate)} • Can wait up to {form.maxWaitDays} days
+                            {t('cropDetails.reviewHarvestWait', {
+                              date: formatDateReadable(form.harvestDate),
+                              days: form.maxWaitDays,
+                            })}
                           </div>
                         </div>
                         <button type="button" className="btn btn-subtle btn-sm" onClick={() => jumpToStep(4)}>
-                          <Edit3 size={15} /> Edit
+                          <Edit3 size={15} /> {t('common.edit')}
                         </button>
                       </div>
                     </div>
@@ -841,15 +861,13 @@ export default function CropDetailsPage() {
                           padding: 'var(--space-5)',
                         }}
                       >
-                        <div className="text-xs font-semibold text-forest">Quick preview (sample data)</div>
+                        <div className="text-xs font-semibold text-forest">{t('cropDetails.previewTitle')}</div>
                         <div className="flex items-center justify-between gap-3 flex-wrap mt-1">
                           <div>
                             <div className="font-bold text-charcoal" style={{ fontSize: 'var(--text-lg)' }}>
-                              Top market so far: {previewResult.name}
+                              {t('cropDetails.previewTop', { market: previewResult.name })}
                             </div>
-                            <div className="text-sm text-muted">
-                              After travel, loading, and market charges
-                            </div>
+                            <div className="text-sm text-muted">{t('cropDetails.previewSub')}</div>
                           </div>
                           <div className="font-bold text-forest tabular-nums" style={{ fontSize: 'var(--text-2xl)' }}>
                             {formatCurrency(previewResult.netProceeds)}
@@ -864,21 +882,21 @@ export default function CropDetailsPage() {
                 <div className="wizard-actions">
                   {step === 1 ? (
                     <button type="button" className="btn btn-ghost" onClick={handleReset}>
-                      <RotateCcw size={17} /> Reset Sample
+                      <RotateCcw size={17} /> {t('cropDetails.resetSample')}
                     </button>
                   ) : (
                     <button type="button" className="btn btn-outline btn-lg" onClick={goBack}>
-                      <ArrowLeft size={18} /> Back
+                      <ArrowLeft size={18} /> {t('common.back')}
                     </button>
                   )}
 
                   {step < 5 ? (
                     <button type="button" className="btn btn-primary btn-lg" onClick={goNext}>
-                      Next Step <ArrowRight size={18} />
+                      {t('common.nextStep')} <ArrowRight size={18} />
                     </button>
                   ) : (
                     <button type="button" className="btn btn-primary btn-lg" onClick={handleCompare}>
-                      Compare Markets <ArrowRight size={18} />
+                      {t('cropDetails.compareMarkets')} <ArrowRight size={18} />
                     </button>
                   )}
                 </div>

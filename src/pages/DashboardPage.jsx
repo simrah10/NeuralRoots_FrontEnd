@@ -11,15 +11,19 @@ import {
   MapPin,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { useI18n } from '../context/I18nContext';
 import { CROPS } from '../data/cropsData';
-import { FARMING_TIPS } from '../data/tipsAndHistory';
 import PriceTrendChart from '../components/PriceTrendChart';
 import SampleDataBanner from '../components/SampleDataBanner';
+import ListenButton from '../components/ListenButton';
 import { EmptyState } from '../components/EmptyState';
 import { formatCurrency, formatQuantity } from '../utils/formatters';
 
+const TIP_KEYS = ['tip1', 'tip2', 'tip3', 'tip4'];
+
 export default function DashboardPage() {
   const { recentComparisons, cropInput, activeCrop, loadComparisonFromHistory } = useApp();
+  const { t } = useI18n();
   const [chartCropId, setChartCropId] = useState(activeCrop.id);
   const navigate = useNavigate();
 
@@ -30,6 +34,10 @@ export default function DashboardPage() {
     navigate('/recommendation');
   }
 
+  const tipsSpeechText = TIP_KEYS.map(
+    (k) => `${t(`tips.${k}.title`)}. ${t(`tips.${k}.description`)}`
+  ).join(' ');
+
   return (
     <div>
       <SampleDataBanner compact />
@@ -38,14 +46,18 @@ export default function DashboardPage() {
           {/* Welcome Banner */}
           <section className="dashboard-welcome">
             <div>
-              <span className="badge" style={{ backgroundColor: 'rgba(255,255,255,0.16)', color: '#FFFFFF', marginBottom: '0.75rem' }}>
-                Farmer Dashboard
-              </span>
-              <h1>Welcome back, Farmer</h1>
-              <p>
-                Plan your next harvest sale with clarity. Your current active location is{' '}
-                <strong style={{ color: '#FFFFFF' }}>{cropInput.location}</strong>. Start a new comparison or review recent sample checks below.
-              </p>
+              <div className="flex items-center gap-2 flex-wrap mb-3">
+                <span className="badge" style={{ backgroundColor: 'rgba(255,255,255,0.16)', color: '#FFFFFF' }}>
+                  {t('dashboard.badge')}
+                </span>
+                <ListenButton
+                  id="dashboard-welcome"
+                  text={t('dashboard.welcomeSpeech', { location: cropInput.location })}
+                  onDark
+                />
+              </div>
+              <h1>{t('dashboard.welcome')}</h1>
+              <p>{t('dashboard.welcomeDesc', { location: cropInput.location })}</p>
             </div>
             <div className="flex items-center gap-3 flex-wrap">
               <Link
@@ -54,14 +66,14 @@ export default function DashboardPage() {
                 style={{ backgroundColor: 'var(--color-gold)', color: 'var(--color-charcoal)' }}
               >
                 <PlusCircle size={18} />
-                Sell My Crop
+                {t('nav.sell')}
               </Link>
               <Link
                 to="/assistant"
                 className="btn btn-lg"
                 style={{ backgroundColor: 'rgba(255,255,255,0.14)', color: '#FFFFFF', borderColor: 'rgba(255,255,255,0.3)' }}
               >
-                AI Assistant
+                {t('nav.assistant')}
               </Link>
             </div>
           </section>
@@ -70,10 +82,10 @@ export default function DashboardPage() {
           <section className="mb-8">
             <div className="flex items-center justify-between gap-4 flex-wrap mb-4">
               <div>
-                <h2 style={{ fontSize: 'var(--text-xl)' }}>Market Price Overview</h2>
-                <p className="text-sm">Sample rates per quintal — click any crop card to update the trend chart.</p>
+                <h2 style={{ fontSize: 'var(--text-xl)' }}>{t('dashboard.marketOverview')}</h2>
+                <p className="text-sm">{t('dashboard.marketOverviewDesc')}</p>
               </div>
-              <span className="badge badge-gold">Sample Reference Data</span>
+              <span className="badge badge-gold">{t('common.sampleReferenceData')}</span>
             </div>
 
             <div className="market-ticker-grid">
@@ -94,7 +106,7 @@ export default function DashboardPage() {
                     </div>
                     <div className="font-bold text-forest tabular-nums" style={{ fontSize: 'var(--text-2xl)' }}>
                       {formatCurrency(crop.referencePricePerQuintal)}
-                      <span className="text-xs text-light font-semibold"> /qtl</span>
+                      <span className="text-xs text-light font-semibold"> {t('common.perQtl')}</span>
                     </div>
                     <div
                       className="flex items-center gap-1 text-xs font-semibold mt-1"
@@ -113,8 +125,9 @@ export default function DashboardPage() {
                       ) : (
                         <Minus size={14} />
                       )}
-                      {crop.trend7DayPct >= 0 ? '+' : ''}
-                      {crop.trend7DayPct}% (7d sample trend)
+                      {t('dashboard.trend7d', {
+                        pct: `${crop.trend7DayPct >= 0 ? '+' : ''}${crop.trend7DayPct}`,
+                      })}
                     </div>
                   </button>
                 );
@@ -128,15 +141,15 @@ export default function DashboardPage() {
             <section className="card">
               <div className="card-header">
                 <div>
-                  <h2 className="card-title">{chartCrop.name} Price Trend</h2>
-                  <p className="card-subtitle">Sample history &amp; estimated next 14 days (₹/quintal)</p>
+                  <h2 className="card-title">{t('dashboard.trendTitle', { crop: chartCrop.name })}</h2>
+                  <p className="card-subtitle">{t('dashboard.trendSubtitle')}</p>
                 </div>
                 <select
                   className="form-control"
                   style={{ width: 'auto', minHeight: 38, padding: '0.35rem 0.7rem', fontSize: 'var(--text-sm)' }}
                   value={chartCropId}
                   onChange={(e) => setChartCropId(e.target.value)}
-                  aria-label="Select crop for trend chart"
+                  aria-label={t('dashboard.trendAria')}
                 >
                   {CROPS.map((c) => (
                     <option key={c.id} value={c.id}>
@@ -147,28 +160,26 @@ export default function DashboardPage() {
               </div>
               <PriceTrendChart data={chartCrop.priceHistory} cropName={chartCrop.name} height={260} />
               <div className="divider" />
-              <p className="text-xs text-light">
-                Note: Values after &ldquo;Today&rdquo; are sample estimates, never guaranteed future market prices.
-              </p>
+              <p className="text-xs text-light">{t('dashboard.trendNote')}</p>
             </section>
 
             {/* Recently Viewed Comparisons */}
             <section className="card">
               <div className="card-header">
                 <div>
-                  <h2 className="card-title">Recently Viewed Comparisons</h2>
-                  <p className="card-subtitle">Click any entry to view its full recommendation</p>
+                  <h2 className="card-title">{t('dashboard.recentTitle')}</h2>
+                  <p className="card-subtitle">{t('dashboard.recentSubtitle')}</p>
                 </div>
                 <Link to="/crop-details" className="btn btn-subtle btn-sm">
-                  + New
+                  {t('dashboard.newBtn')}
                 </Link>
               </div>
 
               {recentComparisons.length === 0 ? (
                 <EmptyState
-                  title="No comparisons yet"
-                  description="Enter your crop details to compare nearby agricultural markets."
-                  actionLabel="Start New Comparison"
+                  title={t('dashboard.emptyTitle')}
+                  description={t('dashboard.emptyDesc')}
+                  actionLabel={t('dashboard.emptyAction')}
                   actionTo="/crop-details"
                 />
               ) : (
@@ -179,7 +190,7 @@ export default function DashboardPage() {
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="font-semibold text-forest">{entry.cropName}</span>
                           <span className="text-xs text-muted">
-                            {formatQuantity(entry.quantity, entry.unit)} • Grade {entry.qualityGrade}
+                            {formatQuantity(entry.quantity, entry.unit, t)} • {t('common.gradeLabel', { grade: entry.qualityGrade })}
                           </span>
                           <span className="badge badge-emerald">{entry.recommendation}</span>
                         </div>
@@ -195,7 +206,7 @@ export default function DashboardPage() {
 
                       <div className="flex items-center gap-3">
                         <div className="text-right">
-                          <div className="text-xs text-light">Est. Net</div>
+                          <div className="text-xs text-light">{t('dashboard.estNet')}</div>
                           <div className="font-bold text-forest tabular-nums">
                             {formatCurrency(entry.estimatedNetProceeds)}
                           </div>
@@ -205,7 +216,7 @@ export default function DashboardPage() {
                           className="btn btn-outline btn-sm"
                           onClick={() => handleOpenHistory(entry)}
                         >
-                          Open <ArrowRight size={14} />
+                          {t('common.open')} <ArrowRight size={14} />
                         </button>
                       </div>
                     </div>
@@ -219,21 +230,22 @@ export default function DashboardPage() {
           <section className="card">
             <div className="card-header">
               <div>
-                <h2 className="card-title">Helpful Selling Tips for Farmers</h2>
-                <p className="card-subtitle">Simple practical reminders to protect your earnings at sale time</p>
+                <h2 className="card-title">{t('dashboard.tipsTitle')}</h2>
+                <p className="card-subtitle">{t('dashboard.tipsSubtitle')}</p>
               </div>
+              <ListenButton id="dashboard-tips" text={tipsSpeechText} />
             </div>
             <div className="grid grid-2 gap-4">
-              {FARMING_TIPS.map((tip) => (
-                <div key={tip.id} className="tip-card">
+              {TIP_KEYS.map((key) => (
+                <div key={key} className="tip-card">
                   <div className="tip-icon">
                     <Lightbulb size={18} />
                   </div>
                   <div>
                     <h3 style={{ fontSize: 'var(--text-base)' }} className="mb-1">
-                      {tip.title}
+                      {t(`tips.${key}.title`)}
                     </h3>
-                    <p className="text-sm">{tip.description}</p>
+                    <p className="text-sm">{t(`tips.${key}.description`)}</p>
                   </div>
                 </div>
               ))}

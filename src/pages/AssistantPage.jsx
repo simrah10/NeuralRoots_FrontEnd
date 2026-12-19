@@ -2,27 +2,18 @@ import { useState, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { Sprout, Scale, Award, Send, Info, Mic, Square, Loader2, Globe } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { useI18n } from '../context/I18nContext';
+import { useSpeech } from '../context/SpeechContext';
 import GeminiAdvisorCard from '../components/GeminiAdvisorCard';
 import SampleDataBanner from '../components/SampleDataBanner';
 import ActiveCropBar from '../components/ActiveCropBar';
+import ListenButton from '../components/ListenButton';
 import { api } from '../services/api';
-
-const QUICK_PROMPTS = [
-  'Which market should I sell my crop in?',
-  'Why is this market more profitable?',
-  'Should I sell now or wait?',
-  'How much money will I receive after expenses?',
-  'What does net profit mean?',
-];
-
-const ASSISTANT_LANGUAGES = [
-  { code: 'en', label: 'English' },
-  { code: 'hi', label: 'Hindi (हिन्दी)' },
-  { code: 'te', label: 'Telugu (తెలుగు)' },
-];
 
 export default function AssistantPage() {
   const { cropInput, activeCrop, bestMarket, runnerUpMarket, sellDecision, language, setLanguage, backendOnline, geminiConfigured } = useApp();
+  const { t, languages } = useI18n();
+  const { stop: stopSpeech } = useSpeech();
   const [question, setQuestion] = useState('');
   const [messages, setMessages] = useState([]);
   const [isSending, setIsSending] = useState(false);
@@ -31,11 +22,14 @@ export default function AssistantPage() {
   const mediaRecorderRef = useRef(null);
   const chunksRef = useRef([]);
 
+  const quickPrompts = t('assistant.quickPrompts');
+
   async function handleAsk(e) {
     e.preventDefault();
     const cleaned = question.trim();
     if (!cleaned || isSending) return;
 
+    stopSpeech();
     setStatusMessage(null);
     setQuestion('');
     setMessages((prev) => [...prev, { id: `q-${Date.now()}`, role: 'user', text: cleaned }]);
@@ -48,10 +42,7 @@ export default function AssistantPage() {
         { id: `a-${Date.now()}`, role: 'assistant', text: res.answer },
       ]);
     } catch (err) {
-      setStatusMessage(
-        err.message ||
-          'Google Gemini is currently unavailable. Please review the sample questions and market breakdown below.'
-      );
+      setStatusMessage(err.message || t('assistant.unavailableFallback'));
     } finally {
       setIsSending(false);
     }
@@ -59,6 +50,7 @@ export default function AssistantPage() {
 
   async function handleVoiceToggle() {
     if (isSending) return;
+    stopSpeech();
 
     if (isRecording && mediaRecorderRef.current) {
       mediaRecorderRef.current.stop();
@@ -67,7 +59,7 @@ export default function AssistantPage() {
     }
 
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-      setStatusMessage('Voice recording is not supported in this browser. You can still type your question.');
+      setStatusMessage(t('assistant.micUnsupported'));
       return;
     }
 
@@ -83,10 +75,10 @@ export default function AssistantPage() {
       };
 
       recorder.onstop = async () => {
-        stream.getTracks().forEach((t) => t.stop());
+        stream.getTracks().forEach((tr) => tr.stop());
         const blob = new Blob(chunksRef.current, { type: recorder.mimeType || 'audio/webm' });
         if (blob.size === 0) {
-          setStatusMessage('No audio recorded. Please hold/tap the mic and speak clearly.');
+          setStatusMessage(t('assistant.emptyAudio'));
           return;
         }
         setIsSending(true);
@@ -103,9 +95,7 @@ export default function AssistantPage() {
             { id: `va-${Date.now()}`, role: 'assistant', text: res.answer },
           ]);
         } catch (err) {
-          setStatusMessage(
-            err.message || 'Could not process voice recording. You can type your question instead.'
-          );
+          setStatusMessage(err.message || t('assistant.voiceError'));
         } finally {
           setIsSending(false);
         }
@@ -115,7 +105,7 @@ export default function AssistantPage() {
       recorder.start();
       setIsRecording(true);
     } catch {
-      setStatusMessage('Microphone permission denied. Please allow mic access or type your question.');
+      setStatusMessage(t('assistant.micDenied'));
     }
   }
 
@@ -126,17 +116,15 @@ export default function AssistantPage() {
         <div className="container">
           <div className="page-header">
             <div>
-              <h1>AI Assistant</h1>
-              <p>
-                Ask simple questions about your crop, market choice, or selling time. Prepared for future <strong>Google Gemini</strong> support.
-              </p>
+              <h1>{t('assistant.title')}</h1>
+              <p>{t('assistant.subtitle')}</p>
             </div>
             <div className="flex items-center gap-2 flex-wrap">
               <Link to="/recommendation" className="btn btn-outline">
-                <Award size={17} /> My Recommendation
+                <Award size={17} /> {t('nav.recommendation')}
               </Link>
               <Link to="/crop-details" className="btn btn-primary">
-                <Sprout size={17} /> Sell My Crop
+                <Sprout size={17} /> {t('nav.sell')}
               </Link>
             </div>
           </div>
@@ -146,10 +134,13 @@ export default function AssistantPage() {
           {/* Question & Push-to-Talk Voice Box */}
           <section className="card mb-6">
             <div className="flex items-center justify-between gap-3 flex-wrap mb-3">
-              <h2 className="card-title">Ask a Question (Text or Voice)</h2>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="card-title">{t('assistant.askCardTitle')}</h2>
+                <ListenButton id="assistant-instructions" text={t('assistant.instructions')} compact />
+              </div>
               <div className="flex items-center gap-2 flex-wrap">
                 <label htmlFor="assistant-lang" className="text-xs font-semibold text-muted flex items-center gap-1">
-                  <Globe size={13} /> Language:
+                  <Globe size={13} /> {t('assistant.langLabel')}
                 </label>
                 <select
                   id="assistant-lang"
@@ -158,67 +149,68 @@ export default function AssistantPage() {
                   value={language}
                   onChange={(e) => setLanguage(e.target.value)}
                 >
-                  {ASSISTANT_LANGUAGES.map((l) => (
+                  {languages.map((l) => (
                     <option key={l.code} value={l.code}>
-                      {l.label}
+                      {l.native}
                     </option>
                   ))}
                 </select>
                 <span className={`badge ${backendOnline && geminiConfigured ? 'badge-emerald' : 'badge-gold'}`}>
                   <Info size={13} />{' '}
                   {backendOnline && geminiConfigured
-                    ? 'Google Gemini Connected'
-                    : 'Demo Preview — Gemini Not Connected'}
+                    ? t('assistant.connectedBadge')
+                    : t('assistant.demoBadge')}
                 </span>
               </div>
             </div>
-            <p className="text-sm mb-4">
-              Type a question or tap the microphone to speak in English, Hindi, or Telugu. Tap the mic again to send.
-            </p>
+            <p className="text-sm mb-4">{t('assistant.instructions')}</p>
 
             <form onSubmit={handleAsk} className="flex gap-2 flex-wrap">
               <label htmlFor="ai-question-input" className="sr-only">
-                Type your farming or selling question
+                {t('assistant.inputAria')}
               </label>
               <input
                 id="ai-question-input"
                 type="text"
                 className="form-control"
                 style={{ flex: '1 1 240px', minHeight: 52 }}
-                placeholder={`Ask about selling ${activeCrop.name}...`}
+                placeholder={t('assistant.placeholder', { crop: activeCrop.name })}
                 value={question}
+                onFocus={() => stopSpeech()}
                 onChange={(e) => setQuestion(e.target.value)}
                 disabled={isSending}
               />
               <button type="submit" className="btn btn-primary btn-lg" disabled={!question.trim() || isSending}>
-                {isSending ? <Loader2 size={17} /> : <Send size={17} />} Send
+                {isSending ? <Loader2 size={17} className="spin-icon" /> : <Send size={17} />} {t('common.send')}
               </button>
               <button
                 type="button"
                 className={`btn btn-lg ${isRecording ? 'btn-primary' : 'btn-subtle'}`}
                 style={isRecording ? { backgroundColor: 'var(--color-danger)', borderColor: 'var(--color-danger)' } : undefined}
-                title={isRecording ? 'Stop recording and send' : 'Push-to-talk voice question'}
-                aria-label={isRecording ? 'Stop recording and send voice question' : 'Record voice question'}
+                title={isRecording ? t('assistant.voiceStopTitle') : t('assistant.voiceStartTitle')}
+                aria-label={isRecording ? t('assistant.voiceStopAria') : t('assistant.voiceStartAria')}
                 onClick={handleVoiceToggle}
                 disabled={isSending}
               >
                 {isRecording ? <Square size={18} /> : <Mic size={18} />}
-                {isRecording ? ' Stop' : ''}
+                {isRecording ? ` ${t('common.stop')}` : ''}
               </button>
             </form>
 
-            <div className="quick-chips mt-4">
-              {QUICK_PROMPTS.map((prompt) => (
-                <button
-                  key={prompt}
-                  type="button"
-                  className="quick-chip"
-                  onClick={() => setQuestion(prompt)}
-                >
-                  {prompt}
-                </button>
-              ))}
-            </div>
+            {Array.isArray(quickPrompts) && (
+              <div className="quick-chips mt-4">
+                {quickPrompts.map((prompt) => (
+                  <button
+                    key={prompt}
+                    type="button"
+                    className="quick-chip"
+                    onClick={() => setQuestion(prompt)}
+                  >
+                    {prompt}
+                  </button>
+                ))}
+              </div>
+            )}
 
             {messages.length > 0 && (
               <div className="flex-col gap-3 mt-5" aria-live="polite">
@@ -232,8 +224,17 @@ export default function AssistantPage() {
                       borderColor: msg.role === 'user' ? 'var(--color-emerald)' : 'var(--color-border)',
                     }}
                   >
-                    <div className="text-xs font-bold text-forest mb-1">
-                      {msg.role === 'user' ? (msg.isVoice ? 'Your Voice Question (Transcript)' : 'Your Question') : 'NeuralRoots AI Advisor'}
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <div className="text-xs font-bold text-forest">
+                        {msg.role === 'user'
+                          ? msg.isVoice
+                            ? t('assistant.yourVoiceQuestion')
+                            : t('assistant.yourQuestion')
+                          : t('assistant.advisorLabel')}
+                      </div>
+                      {msg.role === 'assistant' && (
+                        <ListenButton id={`assistant-msg-${msg.id}`} text={msg.text} compact />
+                      )}
                     </div>
                     <p className="text-sm" style={{ whiteSpace: 'pre-line' }}>
                       {msg.text}
@@ -266,8 +267,8 @@ export default function AssistantPage() {
                 <Scale size={24} />
               </span>
               <div>
-                <h3 style={{ fontSize: 'var(--text-lg)' }}>Compare Markets</h3>
-                <p className="text-sm">Check prices, travel costs, and money you take home.</p>
+                <h3 style={{ fontSize: 'var(--text-lg)' }}>{t('nav.compare')}</h3>
+                <p className="text-sm">{t('assistant.compareCardDesc')}</p>
               </div>
             </Link>
 
@@ -276,8 +277,8 @@ export default function AssistantPage() {
                 <Award size={24} />
               </span>
               <div>
-                <h3 style={{ fontSize: 'var(--text-lg)' }}>My Recommendation</h3>
-                <p className="text-sm">See the best place and time to sell your crop.</p>
+                <h3 style={{ fontSize: 'var(--text-lg)' }}>{t('nav.recommendation')}</h3>
+                <p className="text-sm">{t('assistant.recCardDesc')}</p>
               </div>
             </Link>
           </div>

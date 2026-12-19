@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { Sprout, AlertCircle } from 'lucide-react';
+import { useI18n } from '../context/I18nContext';
 
 export function EmptyState({ title, description, actionLabel, actionTo, onAction }) {
   return (
@@ -24,31 +25,33 @@ export function EmptyState({ title, description, actionLabel, actionTo, onAction
   );
 }
 
-export function ErrorState({ title = 'Something went wrong', description, onRetry }) {
+export function ErrorState({ title, description, onRetry }) {
+  const { t } = useI18n();
   return (
     <div className="state-box" role="alert">
       <div className="state-icon" style={{ backgroundColor: 'var(--color-danger-soft)', color: 'var(--color-danger)' }}>
         <AlertCircle size={26} />
       </div>
-      <h3>{title}</h3>
+      <h3>{title || t('common.somethingWentWrong')}</h3>
       <p className="text-sm" style={{ maxWidth: 420 }}>
         {description}
       </p>
       {onRetry && (
         <button type="button" className="btn btn-outline mt-2" onClick={onRetry}>
-          Try Again
+          {t('common.tryAgain')}
         </button>
       )}
     </div>
   );
 }
 
-export function LoadingState({ message = 'Calculating best market options...' }) {
+export function LoadingState({ message }) {
+  const { t } = useI18n();
   return (
     <div className="state-box" aria-live="polite">
       <div className="spinner" />
-      <p className="font-semibold text-forest">{message}</p>
-      <p className="text-xs text-light">Comparing sample prices, transport, loading, fees, and spoilage.</p>
+      <p className="font-semibold text-forest">{message || t('common.calculatingBest')}</p>
+      <p className="text-xs text-light">{t('common.comparingCosts')}</p>
     </div>
   );
 }
