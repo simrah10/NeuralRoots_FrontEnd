@@ -9,6 +9,9 @@ import {
   ArrowRight,
   Clock,
   MapPin,
+  Database,
+  RefreshCw,
+  AlertCircle,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useI18n } from '../context/I18nContext';
@@ -22,12 +25,28 @@ import { formatCurrency, formatQuantity } from '../utils/formatters';
 const TIP_KEYS = ['tip1', 'tip2', 'tip3', 'tip4'];
 
 export default function DashboardPage() {
-  const { recentComparisons, cropInput, activeCrop, loadComparisonFromHistory } = useApp();
+  const {
+    recentComparisons,
+    cropInput,
+    crops,
+    mandiCommodities,
+    mandiSummary,
+    dashboardSummary,
+    backendOnline,
+    backendError,
+    retryBackendSync,
+    activeCrop,
+    loadComparisonFromHistory,
+  } = useApp();
   const { t } = useI18n();
-  const [chartCropId, setChartCropId] = useState(activeCrop.id);
+  const availableCrops = Array.isArray(crops) && crops.length > 0 ? crops : CROPS;
+  const [chartCropId, setChartCropId] = useState(activeCrop?.id || availableCrops[0].id);
   const navigate = useNavigate();
 
-  const chartCrop = CROPS.find((c) => c.id === chartCropId) || CROPS[0];
+  const chartCrop = availableCrops.find((c) => c.id === chartCropId) || availableCrops[0];
+  const hasChartHistory = Array.isArray(chartCrop?.priceHistory) && chartCrop.priceHistory.length > 1;
+  const dbCounts = dashboardSummary?.databaseCounts;
+  const dirCounts = dashboardSummary?.directoryCounts;
 
   function handleOpenHistory(entry) {
     loadComparisonFromHistory(entry);
@@ -78,6 +97,73 @@ export default function DashboardPage() {
             </div>
           </section>
 
+          {/* Real AGMARKNET & MongoDB Dataset Status */}
+          <section className="card mb-8" aria-label={t('integration.mandiStatsTitle')}>
+            <div className="flex items-center justify-between gap-3 flex-wrap mb-4">
+              <div>
+                <h2 style={{ fontSize: 'var(--text-lg)' }} className="flex items-center gap-2">
+                  <Database size={18} className="text-forest" /> {t('integration.mandiStatsTitle')}
+                </h2>
+                <p className="text-xs text-muted">{t('integration.mandiStatsSubtitle')}</p>
+              </div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className={`badge ${backendOnline ? 'badge-emerald' : 'badge-gold'}`}>
+                  {backendOnline ? t('mandiMap.liveLabel') : t('banner.offlineDemo')}
+                </span>
+                <button type="button" className="btn btn-sm btn-outline" onClick={retryBackendSync}>
+                  <RefreshCw size={13} /> {t('common.retry')}
+                </button>
+              </div>
+            </div>
+
+            {backendError && !backendOnline && (
+              <div className="field-help-box mb-4 flex items-center gap-2 text-xs" role="status">
+                <AlertCircle size={15} style={{ color: 'var(--color-gold-dark)', flexShrink: 0 }} />
+                <span>{backendError}</span>
+              </div>
+            )}
+
+            <div className="expense-grid">
+              <div className="expense-item">
+                <span className="expense-item-label">{t('integration.statRecords')}</span>
+                <span className="expense-item-val tabular-nums text-forest">
+                  {mandiSummary?.totalRecords ?? t('integration.unavailableValue')}
+                </span>
+              </div>
+              <div className="expense-item">
+                <span className="expense-item-label">{t('integration.statCommodities')}</span>
+                <span className="expense-item-val tabular-nums text-forest">
+                  {mandiSummary?.totalCommodities ?? (mandiCommodities.length || t('integration.unavailableValue'))}
+                </span>
+              </div>
+              <div className="expense-item">
+                <span className="expense-item-label">{t('integration.statMarkets')}</span>
+                <span className="expense-item-val tabular-nums text-forest">
+                  {mandiSummary?.totalMarkets ?? t('integration.unavailableValue')}
+                </span>
+              </div>
+              <div className="expense-item">
+                <span className="expense-item-label">{t('integration.statMapped')}</span>
+                <span className="expense-item-val tabular-nums text-forest">
+                  {dirCounts?.mapped ?? 23}
+                </span>
+              </div>
+              <div className="expense-item">
+                <span className="expense-item-label">{t('integration.statLatestDate')}</span>
+                <span className="expense-item-val tabular-nums">
+                  {mandiSummary?.latestArrivalDateDisplay || mandiSummary?.latestArrivalDate || t('integration.unavailableValue')}
+                </span>
+              </div>
+              <div className="expense-item">
+                <span className="expense-item-label">{t('integration.statSavedChecks')}</span>
+                <span className="expense-item-val tabular-nums">
+                  {dbCounts?.savedComparisons ?? recentComparisons.length}
+                </span>
+              </div>
+            </div>
+            <p className="text-xs text-muted mt-3">{t('integration.unavailableStatsNote')}</p>
+          </section>
+
           {/* Market Price Overview */}
           <section className="mb-8">
             <div className="flex items-center justify-between gap-4 flex-wrap mb-4">
@@ -89,7 +175,7 @@ export default function DashboardPage() {
             </div>
 
             <div className="market-ticker-grid">
-              {CROPS.slice(0, 4).map((crop) => {
+              {availableCrops.slice(0, 4).map((crop) => {
                 const isSelected = crop.id === chartCrop.id;
                 const isUp = crop.trend7DayPct > 1.2;
                 const isDown = crop.trend7DayPct < 0;
@@ -151,14 +237,20 @@ export default function DashboardPage() {
                   onChange={(e) => setChartCropId(e.target.value)}
                   aria-label={t('dashboard.trendAria')}
                 >
-                  {CROPS.map((c) => (
+                  {availableCrops.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name}
                     </option>
                   ))}
                 </select>
               </div>
-              <PriceTrendChart data={chartCrop.priceHistory} cropName={chartCrop.name} height={260} />
+              {hasChartHistory ? (
+                <PriceTrendChart data={chartCrop.priceHistory} cropName={chartCrop.name} height={260} />
+              ) : (
+                <div className="field-help-box text-xs" style={{ minHeight: 160, display: 'flex', alignItems: 'center' }}>
+                  {t('integration.noHistoryDesc')}
+                </div>
+              )}
               <div className="divider" />
               <p className="text-xs text-light">{t('dashboard.trendNote')}</p>
             </section>

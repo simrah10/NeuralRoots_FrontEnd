@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, LayoutGrid, Table as TableIcon, Award, MapPin, Loader2, CheckCircle2, Info } from 'lucide-react';
+import { ArrowRight, LayoutGrid, Table as TableIcon, Award, MapPin, Loader2, CheckCircle2, Info, AlertCircle, RefreshCw } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useI18n } from '../context/I18nContext';
 import { MARKET_TYPES } from '../data/marketsData';
@@ -47,56 +47,101 @@ function buildMapLink(market) {
 }
 
 export default function MarketComparisonPage() {
-  const { cropInput, activeCrop, backendOnline, confirmedComparison } = useApp();
+  const {
+    cropInput,
+    activeCrop,
+    backendOnline,
+    confirmedComparison,
+    comparisonDataSourceInfo,
+    comparisonLoading,
+    comparisonError,
+    retryComparison,
+  } = useApp();
   const { t } = useI18n();
   const [sortBy, setSortBy] = useState('netProceeds'); // netProceeds | pricePerQuintal | distanceKm
   const [selectedType, setSelectedType] = useState('All');
   const [viewMode, setViewMode] = useState('cards'); // cards | table
   const [previewWaitDays, setPreviewWaitDays] = useState(0);
   const [apiMarkets, setApiMarkets] = useState([]);
-  const [isLoading, setIsLoading] = useState(false);
+  const [localLoading, setLocalLoading] = useState(false);
+  const [localError, setLocalError] = useState(null);
+  const [localDataSourceInfo, setLocalDataSourceInfo] = useState(null);
+  const [waitRetryTick, setWaitRetryTick] = useState(0);
 
   useEffect(() => {
-    if (previewWaitDays === 0 && confirmedComparison?.markets?.length > 0) {
-      setApiMarkets(confirmedComparison.markets);
-      setIsLoading(false);
+    if (previewWaitDays === 0) {
+      setLocalError(null);
+      setLocalLoading(false);
+      setLocalDataSourceInfo(null);
+      if (confirmedComparison?.markets?.length > 0) {
+        setApiMarkets(confirmedComparison.markets);
+      } else {
+        setApiMarkets([]);
+      }
       return;
     }
     if (!backendOnline) {
       setApiMarkets([]);
-      setIsLoading(false);
+      setLocalDataSourceInfo(null);
+      setLocalError(null);
+      setLocalLoading(false);
       return;
     }
     let cancelled = false;
-    setIsLoading(true);
+    setLocalLoading(true);
+    setLocalError(null);
     api
-      .compareMarkets({ cropInput, waitDays: previewWaitDays, sortBy: 'netProceeds', marketType: 'All' })
-      .then((res) => {
-        if (!cancelled) {
-          setApiMarkets(Array.isArray(res?.markets) ? res.markets : []);
-        }
+      .compareMarkets({
+        cropInput,
+        waitDays: previewWaitDays,
+        sortBy: 'netProceeds',
+        marketType: 'All',
+        demoSource: 'mapped_mandis',
       })
-      .catch(() => {
-        if (!cancelled) setApiMarkets([]);
+      .then((res) => {
+        if (cancelled) return;
+        const rows = Array.isArray(res?.actualMarkets)
+          ? res.actualMarkets
+          : Array.isArray(res?.markets)
+          ? res.markets
+          : [];
+        setApiMarkets(rows);
+        setLocalDataSourceInfo(res?.dataSourceInfo || null);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setApiMarkets([]);
+        setLocalDataSourceInfo(null);
+        setLocalError(err?.message || t('integration.compareErrorDesc'));
       })
       .finally(() => {
-        if (!cancelled) setIsLoading(false);
+        if (!cancelled) setLocalLoading(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [backendOnline, confirmedComparison, cropInput, previewWaitDays]);
+  }, [backendOnline, confirmedComparison, cropInput, previewWaitDays, waitRetryTick, t]);
 
-  const { actualMarkets, demoMarkets, markets: combinedMarkets } = useMemo(
-    () =>
-      buildCompareMarketsWithDemoFallback({
-        actualMarkets: apiMarkets,
-        cropInput,
-        crop: activeCrop,
-        waitDays: previewWaitDays,
-      }),
-    [apiMarkets, cropInput, activeCrop, previewWaitDays]
-  );
+  const { marketResults: contextMarkets } = useApp();
+  const isLoading = previewWaitDays === 0 ? comparisonLoading : localLoading;
+  const activeError = previewWaitDays === 0 ? comparisonError : localError;
+  const activeSourceInfo = previewWaitDays === 0 ? comparisonDataSourceInfo : localDataSourceInfo;
+
+  const { actualMarkets, demoMarkets, markets: combinedMarkets } = useMemo(() => {
+    if (previewWaitDays === 0 && apiMarkets.length === 0 && Array.isArray(contextMarkets) && contextMarkets.length > 0) {
+      return {
+        actualMarkets: contextMarkets.filter((m) => m.priceType === 'actual'),
+        demoMarkets: contextMarkets.filter((m) => m.priceType !== 'actual'),
+        markets: contextMarkets,
+      };
+    }
+    return buildCompareMarketsWithDemoFallback({
+      actualMarkets: apiMarkets,
+      cropInput,
+      crop: activeCrop,
+      waitDays: previewWaitDays,
+    });
+  }, [previewWaitDays, apiMarkets, contextMarkets, cropInput, activeCrop]);
 
   const hasDemoMarkets = demoMarkets.length > 0;
   const bestMarket = combinedMarkets[0] || null;
@@ -167,6 +212,37 @@ export default function MarketComparisonPage() {
           </div>
 
           <ActiveCropBar />
+
+          {activeError && (
+            <div className="ai-error-banner mb-5" style={{ marginLeft: 0, marginRight: 0 }} role="alert">
+              <div className="flex items-start justify-between gap-3 flex-wrap">
+                <div className="flex items-start gap-2">
+                  <AlertCircle size={18} style={{ color: 'var(--color-danger)', flexShrink: 0, marginTop: 2 }} />
+                  <div>
+                    <div className="font-semibold text-sm text-charcoal">{t('integration.compareErrorTitle')}</div>
+                    <p className="text-xs text-muted mt-1">{activeError}</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline"
+                  onClick={() => (previewWaitDays === 0 ? retryComparison() : setWaitRetryTick((n) => n + 1))}
+                >
+                  <RefreshCw size={14} /> {t('common.retry')}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {activeSourceInfo?.priceDateDisplay && actualMarkets.length > 0 && (
+            <div className="field-help-box mb-4 flex items-center justify-between gap-2 flex-wrap text-xs" role="note">
+              <span>
+                <strong>{activeSourceInfo.dataSourceLabel || 'AGMARKNET CSV Import'}</strong>
+                {' • '}
+                {activeSourceInfo.priceFreshnessLabel || t('integration.reportedDate', { date: activeSourceInfo.priceDateDisplay })}
+              </span>
+            </div>
+          )}
 
           {/* Visible demo-price disclaimer whenever fallback demo prices are displayed */}
           {hasDemoMarkets && (
@@ -376,7 +452,14 @@ export default function MarketComparisonPage() {
                             ? `-${formatCurrency(m.transportCost)}`
                             : '—'}
                         </td>
-                        <td className="tabular-nums">-{formatCurrency(m.loadingCost + m.marketFees)}</td>
+                        <td className="tabular-nums">
+                          -
+                          {formatCurrency(
+                            (Number(m.loadingCost) || 0) +
+                              (Number(m.unloadingCost) || 0) +
+                              (Number(m.marketFees) || 0)
+                          )}
+                        </td>
                         <td className="tabular-nums">
                           -{formatCurrency(m.storageCost + m.spoilageLoss)}{' '}
                           <span className="text-xs text-light">({m.spoilagePct}%)</span>

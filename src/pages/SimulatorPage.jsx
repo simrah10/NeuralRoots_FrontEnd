@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { RotateCcw, TrendingUp, TrendingDown, Minus, ArrowRight } from 'lucide-react';
+import { RotateCcw, TrendingUp, TrendingDown, Minus, ArrowRight, Info } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useI18n } from '../context/I18nContext';
 import { calculateSimulation } from '../utils/calculations';
@@ -16,20 +16,49 @@ export default function SimulatorPage() {
   const { activeCrop, bestMarket, backendOnline } = useApp();
   const { t } = useI18n();
 
+  const baselineHasTransport =
+    typeof bestMarket?.transportCost === 'number' && Number.isFinite(bestMarket.transportCost);
+  const baselineIsActual =
+    Boolean(bestMarket) &&
+    bestMarket.isActualPrice === true &&
+    bestMarket.isDemoFallback !== true &&
+    bestMarket.priceType !== 'demo';
+
   const baseline = useMemo(
     () => ({
-      pricePerQuintal: bestMarket?.pricePerQuintal || activeCrop.referencePricePerQuintal,
-      quantityQuintals: bestMarket?.quantityQuintals || 35,
-      transportCost: bestMarket?.transportCost || 2200,
+      pricePerQuintal:
+        typeof bestMarket?.pricePerQuintal === 'number' && Number.isFinite(bestMarket.pricePerQuintal)
+          ? bestMarket.pricePerQuintal
+          : typeof activeCrop?.referencePricePerQuintal === 'number' && activeCrop.referencePricePerQuintal > 0
+          ? activeCrop.referencePricePerQuintal
+          : 2000,
+      quantityQuintals:
+        typeof bestMarket?.quantityQuintals === 'number' && Number.isFinite(bestMarket.quantityQuintals)
+          ? bestMarket.quantityQuintals
+          : 10,
+      transportCost: baselineHasTransport ? bestMarket.transportCost : 0,
       storageCost: 0,
-      spoilagePct: bestMarket?.spoilagePct || 0.5,
-      loadingPerQuintal: bestMarket?.loadingPerQuintal || 38,
-      marketFeeRate: bestMarket?.marketFeeRate || 0.02,
+      spoilagePct:
+        typeof bestMarket?.spoilagePct === 'number' && Number.isFinite(bestMarket.spoilagePct)
+          ? bestMarket.spoilagePct
+          : 0,
+      loadingPerQuintal:
+        (typeof bestMarket?.loadingPerQuintal === 'number' && Number.isFinite(bestMarket.loadingPerQuintal)
+          ? bestMarket.loadingPerQuintal
+          : 0) +
+        (typeof bestMarket?.unloadingPerQuintal === 'number' && Number.isFinite(bestMarket.unloadingPerQuintal)
+          ? bestMarket.unloadingPerQuintal
+          : 0),
+      marketFeeRate:
+        typeof bestMarket?.marketFeeRate === 'number' && Number.isFinite(bestMarket.marketFeeRate)
+          ? bestMarket.marketFeeRate
+          : 0.02,
     }),
-    [bestMarket, activeCrop]
+    [bestMarket, activeCrop, baselineHasTransport]
   );
 
   const [sim, setSim] = useState(baseline);
+  const [simError, setSimError] = useState(null);
 
   // Sync baseline whenever user switches active crop
   useEffect(() => {
@@ -43,6 +72,7 @@ export default function SimulatorPage() {
   useEffect(() => {
     if (!backendOnline) {
       setApiSimResult(null);
+      setSimError(null);
       return;
     }
     let cancelled = false;
@@ -57,10 +87,14 @@ export default function SimulatorPage() {
         .then((res) => {
           if (!cancelled && res?.simulation) {
             setApiSimResult(res.simulation);
+            setSimError(null);
           }
         })
-        .catch(() => {
-          if (!cancelled) setApiSimResult(null);
+        .catch((err) => {
+          if (!cancelled) {
+            setApiSimResult(null);
+            setSimError(err?.message || t('integration.simOfflineNotice'));
+          }
         });
     }, 180);
 
@@ -68,7 +102,7 @@ export default function SimulatorPage() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [backendOnline, sim, baseline, activeCrop?.id, bestMarket?.id]);
+  }, [backendOnline, sim, baseline, activeCrop?.id, bestMarket?.id, t]);
 
   const simResult = apiSimResult || localSimResult;
   const diffNet = simResult.netProceeds - baselineResult.netProceeds;
@@ -110,12 +144,30 @@ export default function SimulatorPage() {
               <p>{subtitleText}</p>
             </div>
             <div className="flex items-center gap-2 flex-wrap">
+              <span className={`badge ${baselineIsActual ? 'badge-emerald' : 'badge-gold'}`}>
+                <Info size={12} />{' '}
+                {baselineIsActual
+                  ? t('integration.simActualBaseline', { date: bestMarket?.priceDateDisplay || 'AGMARKNET' })
+                  : t('integration.simDemoBaseline')}
+              </span>
               <ListenButton id="sim-intro" text={subtitleText} />
               <button type="button" className="btn btn-outline" onClick={handleReset}>
                 <RotateCcw size={16} /> {t('simulator.resetBaseline')}
               </button>
             </div>
           </div>
+
+          {!baselineHasTransport && (
+            <div className="field-help-box mb-4 text-xs" role="note">
+              {t('integration.transportExcludedNote')}
+            </div>
+          )}
+
+          {simError && (
+            <div className="field-help-box mb-4 text-xs" role="status">
+              {t('integration.simOfflineNotice')} ({simError})
+            </div>
+          )}
 
           <div className="simulator-layout">
             {/* Controls Panel */}

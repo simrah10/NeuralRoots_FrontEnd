@@ -129,63 +129,32 @@ export default function MandiMapPage() {
     [stateDistrictMap, selectedState]
   );
 
-  // Reuse existing api.getMarkets('All') when backend is online to discover any extra states/districts
+  // Fetch unified directory from backend GET /api/mandi/directory (discovers TS, AP, Punjab & any imported state dynamically)
   useEffect(() => {
     if (!backendOnline) return;
     let cancelled = false;
     api
-      .getMarkets('All')
+      .getMandiDirectory({ includeUnmapped: true })
       .then((res) => {
-        if (cancelled || !Array.isArray(res?.markets)) return;
-        const found = {};
-        res.markets.forEach((m) => {
-          if (m?.state && m?.district) {
-            if (!found[m.state]) found[m.state] = [];
-            if (!found[m.state].includes(m.district)) found[m.state].push(m.district);
-          }
-        });
-        if (Object.keys(found).length > 0) setExtraCatalog(found);
+        if (cancelled || !res?.districtsByState) return;
+        setExtraCatalog(res.districtsByState);
       })
       .catch(() => {
-        // Silently ignore catalog enrichment error; static TS/AP districts remain available
+        // Static TS/AP districts remain available
       });
     return () => {
       cancelled = true;
     };
   }, [backendOnline]);
 
-  // Fetch markets for selected state/district via existing api.compareMarkets;
-  // merge with directory-only AGMARKNET TS/AP names (never inventing prices or coordinates)
+  // Fetch markets for selected state/district from unified GET /api/mandi/directory
+  // (merges 23 verified coordinates + 9 unmapped AP mandis + real AGMARKNET prices without inventing data)
   useEffect(() => {
     let cancelled = false;
     setLoadError(null);
     setReferenceCoords(null);
 
     const directoryEntries = getDirectoryMandis(selectedState, selectedDistrict);
-
-    const mergeWithDirectory = (liveRows) => {
-      const enrichedLive = liveRows
-        .filter((m) => m && m.isActualPrice === true && m.isDemoFallback !== true)
-        .map((m) => attachPublishedCoordinates(m));
-
-      const seenKeys = new Set(
-        enrichedLive.map(
-          (m) =>
-            `${normalizeMandiKey(m.state || selectedState)}||${normalizeMandiKey(
-              m.district || selectedDistrict
-            )}||${normalizeMandiKey(m.market || m.name)}`
-        )
-      );
-
-      const extras = directoryEntries.filter((entry) => {
-        const key = `${normalizeMandiKey(entry.state)}||${normalizeMandiKey(
-          entry.district
-        )}||${normalizeMandiKey(entry.market || entry.name)}`;
-        return !seenKeys.has(key);
-      });
-
-      return [...enrichedLive, ...extras];
-    };
 
     const pickInitialId = (list) => {
       if (pendingMarketKeyRef.current) {
@@ -205,38 +174,24 @@ export default function MandiMapPage() {
       return;
     }
 
-    const locationLabel = selectedDistrict
-      ? `${selectedDistrict}, ${selectedState}`
-      : selectedState;
-
-    const comparisonInput = {
-      ...cropInput,
-      location: locationLabel,
-      state: selectedState,
-      ...(selectedDistrict ? { district: selectedDistrict } : {}),
-    };
-
     setIsLoading(true);
     api
-      .compareMarkets({
-        cropInput: comparisonInput,
-        waitDays: 0,
-        sortBy: 'netProceeds',
-        marketType: 'All',
+      .getMandiDirectory({
+        state: selectedState,
+        ...(selectedDistrict ? { district: selectedDistrict } : {}),
+        includeUnmapped: true,
       })
       .then((res) => {
         if (cancelled) return;
         const rows = Array.isArray(res?.markets) ? res.markets : [];
-        const merged = mergeWithDirectory(rows);
-        const hasActual = merged.some((m) => m.isActualPrice === true && m.isDemoFallback !== true);
-        const hasDir = merged.some((m) => m.isDirectoryOnly === true);
+        const enrichedRows = rows.map((m) => attachPublishedCoordinates(m));
+        const finalRows = enrichedRows.length > 0 ? enrichedRows : directoryEntries;
+        const hasActual = finalRows.some((m) => m.isActualPrice === true && m.isDemoFallback !== true);
+        const hasDir = finalRows.some((m) => m.isDirectoryOnly === true);
 
-        setMarkets(merged);
+        setMarkets(finalRows);
         setDataSourceMode(hasActual && !hasDir ? 'live' : hasActual ? 'mixed' : 'directory');
-        if (hasValidCoordinates(res?.referenceLocation)) {
-          setReferenceCoords(getMarketCoordinates(res.referenceLocation));
-        }
-        setSelectedMarketId(pickInitialId(merged));
+        setSelectedMarketId(pickInitialId(finalRows));
       })
       .catch((err) => {
         if (cancelled) return;
@@ -252,7 +207,7 @@ export default function MandiMapPage() {
     return () => {
       cancelled = true;
     };
-  }, [backendOnline, cropInput, reloadTick, selectedDistrict, selectedState, t]);
+  }, [backendOnline, reloadTick, selectedDistrict, selectedState, t]);
 
   const mappedMarkets = useMemo(
     () => markets.filter((m) => hasValidCoordinates(m)),
@@ -753,6 +708,16 @@ export default function MandiMapPage() {
                         : t('mandiMap.priceNotAvailable')}
                     </span>
                   </div>
+                  {selectedIsLive &&
+                    typeof selectedMarket.minPrice === 'number' &&
+                    typeof selectedMarket.maxPrice === 'number' && (
+                      <div className="summary-row">
+                        <span className="text-muted">{t('integration.priceRange', { min: formatCurrency(selectedMarket.minPrice), max: formatCurrency(selectedMarket.maxPrice) }).split(':')[0]}</span>
+                        <span className="font-semibold text-charcoal tabular-nums">
+                          {formatCurrency(selectedMarket.minPrice)} – {formatCurrency(selectedMarket.maxPrice)}
+                        </span>
+                      </div>
+                    )}
                   {typeof selectedMarket.netProceeds === 'number' && (
                     <div className="summary-row">
                       <span className="text-muted">{t('mandiMap.netProceedsField')}</span>
@@ -770,7 +735,15 @@ export default function MandiMapPage() {
                   {selectedMarket.priceDateDisplay && (
                     <div className="summary-row">
                       <span className="text-muted">{t('mandiMap.priceDateField')}</span>
-                      <span className="font-semibold text-charcoal">{selectedMarket.priceDateDisplay}</span>
+                      <span className="font-semibold" style={{ color: selectedMarket.isHistorical ? 'var(--color-gold-dark)' : 'var(--color-charcoal)' }}>
+                        {selectedMarket.priceDateDisplay}
+                      </span>
+                    </div>
+                  )}
+                  {selectedIsLive && selectedMarket.dataSourceLabel && (
+                    <div className="summary-row">
+                      <span className="text-muted">{t('mandiMap.dataSourceField')}</span>
+                      <span className="font-semibold text-charcoal">{selectedMarket.dataSourceLabel}</span>
                     </div>
                   )}
                   {selectedMarket.coordinateSourceUrl && (

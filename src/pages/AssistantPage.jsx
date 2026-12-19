@@ -1,6 +1,6 @@
 import { useState, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import { Sprout, Scale, Award, Send, Info, Mic, Square, Loader2, Globe } from 'lucide-react';
+import { Sprout, Scale, Award, Send, Info, Mic, Square, Loader2, Globe, RefreshCw } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useI18n } from '../context/I18nContext';
 import { useSpeech } from '../context/SpeechContext';
@@ -11,7 +11,7 @@ import ListenButton from '../components/ListenButton';
 import { api } from '../services/api';
 
 export default function AssistantPage() {
-  const { cropInput, activeCrop, bestMarket, runnerUpMarket, sellDecision, language, setLanguage, backendOnline, geminiConfigured } = useApp();
+  const { cropInput, activeCrop, bestMarket, runnerUpMarket, sellDecision, language, setLanguage, backendOnline, geminiConfigured, retryBackendSync } = useApp();
   const { t, languages } = useI18n();
   const { stop: stopSpeech } = useSpeech();
   const [question, setQuestion] = useState('');
@@ -159,10 +159,21 @@ export default function AssistantPage() {
                   <Info size={13} />{' '}
                   {backendOnline && geminiConfigured
                     ? t('assistant.connectedBadge')
-                    : t('assistant.demoBadge')}
+                    : t('integration.geminiNotConfiguredBadge')}
                 </span>
+                {(!backendOnline || !geminiConfigured) && (
+                  <button type="button" className="btn btn-sm btn-ghost" onClick={retryBackendSync} style={{ minHeight: 32 }}>
+                    <RefreshCw size={13} /> {t('integration.geminiCheckStatus')}
+                  </button>
+                )}
               </div>
             </div>
+            {(!backendOnline || !geminiConfigured) && (
+              <div className="field-help-box mb-4 text-xs" role="status">
+                <strong>{t('integration.geminiNotConfiguredTitle')}:</strong>{' '}
+                {t('integration.geminiNotConfiguredDesc')}
+              </div>
+            )}
             <p className="text-sm mb-4">{t('assistant.instructions')}</p>
 
             <form onSubmit={handleAsk} className="flex gap-2 flex-wrap">

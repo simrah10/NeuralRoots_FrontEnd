@@ -20,8 +20,18 @@ import { useI18n } from '../context/I18nContext';
 import { CROPS, QUALITY_GRADES, STORAGE_OPTIONS, SAMPLE_LOCATIONS, getCropById } from '../data/cropsData';
 import { DEFAULT_CROP_FORM } from '../data/tipsAndHistory';
 import { validateCropForm } from '../utils/validation';
-import { compareAllMarkets, toQuintals } from '../utils/calculations';
+import { toQuintals } from '../utils/calculations';
+import { buildCompareMarketsWithDemoFallback } from '../data/mockMandiPrices';
 import { formatCurrency, formatQuantity, formatDateReadable } from '../utils/formatters';
+
+const SUGGESTED_LOCATIONS = [
+  'Prakasam, Andhra Pradesh',
+  'Bhadradri Kothagudem, Telangana',
+  'Kakinada, Andhra Pradesh',
+  'Ananthapuramu, Andhra Pradesh',
+  'Hoshiarpur, Punjab',
+  ...SAMPLE_LOCATIONS,
+];
 import SampleDataBanner from '../components/SampleDataBanner';
 import VoiceInputStub from '../components/VoiceInputStub';
 import CropSessionAssistant from '../components/CropSessionAssistant';
@@ -78,8 +88,10 @@ export default function CropDetailsPage() {
     cropInput,
     setCropInput,
     crops,
+    mandiCommodities,
     language,
     setLanguage,
+    isSubmittingComparison,
     submitCropComparison,
     applyConfirmedSessionComparison,
   } = useApp();
@@ -98,22 +110,33 @@ export default function CropDetailsPage() {
   manualEditedRef.current = manualEditedFields;
 
   const availableCrops = useMemo(() => {
-    const base = Array.isArray(crops) && crops.length > 0 ? crops : CROPS;
-    if (form.cropId && !base.some((c) => c.id === form.cropId)) {
-      return [
-        {
-          id: form.cropId,
-          name: form.cropName || form.cropId,
-          category: 'Mandi Crop',
-          referencePricePerQuintal: null,
-          shelfLifeDays: null,
-          tip: 'Compare net earnings across nearby mandis for your crop.',
-        },
-        ...base,
-      ];
+    const base = Array.isArray(crops) && crops.length > 0 ? [...crops] : [...CROPS];
+    const seen = new Set(base.map((c) => c.id));
+    (Array.isArray(mandiCommodities) ? mandiCommodities : []).forEach((mc) => {
+      if (!mc?.cropId || seen.has(mc.cropId)) return;
+      seen.add(mc.cropId);
+      base.push({
+        id: mc.cropId,
+        name: mc.commodityNormalized || mc.commodity || mc.cropId,
+        category: 'AGMARKNET Mandi Crop',
+        referencePricePerQuintal: mc.avgModalPrice ?? null,
+        shelfLifeDays: null,
+        tip: 'Compare actual AGMARKNET mandi prices and net proceeds for this crop.',
+        isMandiDerivedProfile: true,
+      });
+    });
+    if (form.cropId && !seen.has(form.cropId)) {
+      base.unshift({
+        id: form.cropId,
+        name: form.cropName || form.cropId,
+        category: 'Mandi Crop',
+        referencePricePerQuintal: null,
+        shelfLifeDays: null,
+        tip: 'Compare net earnings across nearby mandis for your crop.',
+      });
     }
     return base;
-  }, [crops, form.cropId, form.cropName]);
+  }, [crops, mandiCommodities, form.cropId, form.cropName]);
 
   const selectedCrop = useMemo(() => {
     const found = availableCrops.find((c) => c.id === form.cropId);
@@ -126,8 +149,13 @@ export default function CropDetailsPage() {
   const previewResult = useMemo(() => {
     const qtyQ = toQuintals(form.quantity, form.unit);
     if (!qtyQ || qtyQ <= 0) return null;
-    return compareAllMarkets(form, 0)[0] || null;
-  }, [form]);
+    return buildCompareMarketsWithDemoFallback({
+      actualMarkets: [],
+      cropInput: form,
+      crop: selectedCrop,
+      waitDays: 0,
+    }).markets[0] || null;
+  }, [form, selectedCrop]);
 
   const markManualEdit = useCallback((fieldKey) => {
     setManualEditedFields((prev) => {
@@ -359,7 +387,8 @@ export default function CropDetailsPage() {
     setStep(1);
   }
 
-  function handleCompare() {
+  async function handleCompare() {
+    if (isSubmitting || isSubmittingComparison) return;
     const allErrors = validateCropForm(form, t);
     if (Object.keys(allErrors).length > 0) {
       setErrors(allErrors);
@@ -371,15 +400,19 @@ export default function CropDetailsPage() {
     }
 
     setIsSubmitting(true);
-    setTimeout(() => {
-      submitCropComparison({
+    try {
+      const result = await submitCropComparison({
         ...form,
         quantity: Number(form.quantity),
         maxWaitDays: Number(form.maxWaitDays),
       });
-      setIsSubmitting(false);
+      if (result && result.ok === false) {
+        setManualSwitchNotice(t('integration.offlineSavedNotice'));
+      }
       navigate('/compare');
-    }, 450);
+    } finally {
+      setIsSubmitting(false);
+    }
   }
 
   const progressPct = Math.round((step / 6) * 100);
@@ -642,7 +675,7 @@ export default function CropDetailsPage() {
                         />
                       </div>
                       <datalist id="location-suggestions">
-                        {SAMPLE_LOCATIONS.map((loc) => (
+                        {SUGGESTED_LOCATIONS.map((loc) => (
                           <option key={loc} value={loc} />
                         ))}
                       </datalist>
@@ -656,7 +689,7 @@ export default function CropDetailsPage() {
                     <div>
                       <div className="text-sm font-semibold text-charcoal mb-2">{t('cropDetails.orTapSample')}</div>
                       <div className="quick-chips">
-                        {SAMPLE_LOCATIONS.map((loc) => {
+                        {SUGGESTED_LOCATIONS.slice(0, 10).map((loc) => {
                           const selected = form.location.trim().toLowerCase() === loc.toLowerCase();
                           return (
                             <button

@@ -55,39 +55,112 @@ async function request(path, options = {}, timeoutMs = 15000) {
   }
 }
 
+function buildQueryString(params = {}) {
+  const sp = new URLSearchParams();
+  Object.entries(params).forEach(([key, value]) => {
+    if (value === undefined || value === null || value === '') return;
+    sp.set(key, String(value));
+  });
+  const qs = sp.toString();
+  return qs ? `?${qs}` : '';
+}
+
 export const api = {
   baseUrl: API_BASE_URL,
 
   health: () => request('/api/health', {}, 4000),
+  getDashboardSummary: () => request('/api/dashboard/summary'),
 
   getCrops: () => request('/api/crops'),
+  getCropById: (cropId) => request(`/api/crops/${encodeURIComponent(cropId)}`),
   getMarkets: (type = 'All') => request(`/api/markets?type=${encodeURIComponent(type)}`),
 
-  submitCropDetails: (cropInput, language = 'en') =>
+  getMandiSummary: () => request('/api/mandi/summary'),
+  getMandiCommodities: (params = {}) => request(`/api/mandi/commodities${buildQueryString(params)}`),
+  getMandiLocations: (params = {}) => request(`/api/mandi/locations${buildQueryString(params)}`),
+  getMandiStates: (params = {}) => request(`/api/mandi/states${buildQueryString(params)}`),
+  getMandiDistricts: (params = {}) => request(`/api/mandi/districts${buildQueryString(params)}`),
+  getMandiMarkets: (params = {}) => request(`/api/mandi/markets${buildQueryString(params)}`),
+  getMandiDirectory: (params = {}) => request(`/api/mandi/directory${buildQueryString(params)}`),
+  getMandiMarketDetail: (marketId, params = {}) =>
+    request(`/api/mandi/markets/${encodeURIComponent(marketId)}${buildQueryString(params)}`),
+  getMandiPrices: (params = {}) => request(`/api/mandi/prices${buildQueryString(params)}`),
+  getCropMandiPrices: (cropId, params = {}) =>
+    request(`/api/mandi/prices/crop/${encodeURIComponent(cropId)}${buildQueryString(params)}`),
+  getLatestMandiPrice: (params = {}) => request(`/api/mandi/prices/latest${buildQueryString(params)}`),
+  getMandiPriceHistory: (params = {}) => request(`/api/mandi/prices/history${buildQueryString(params)}`),
+
+  submitCropDetails: (cropInput, language = 'en', options = {}) =>
     request('/api/crops/details', {
       method: 'POST',
-      body: JSON.stringify({ ...cropInput, language }),
+      body: JSON.stringify({
+        ...cropInput,
+        language,
+        demoSource: options.demoSource || 'mapped_mandis',
+        ...(options.includeDemoFallback !== undefined
+          ? { includeDemoFallback: options.includeDemoFallback }
+          : {}),
+        ...(options.costParams ? { costParams: options.costParams } : {}),
+      }),
     }),
 
-  compareMarkets: ({ cropInput, waitDays = 0, sortBy = 'netProceeds', marketType = 'All' }) =>
+  compareMarkets: ({
+    cropInput,
+    waitDays = 0,
+    sortBy = 'netProceeds',
+    marketType = 'All',
+    demoSource = 'mapped_mandis',
+    includeDemoFallback = true,
+    includeAllLocations = false,
+    state,
+    district,
+    market,
+    variety,
+    grade,
+    costParams,
+  }) =>
     request('/api/markets/compare', {
       method: 'POST',
-      body: JSON.stringify({ cropInput, waitDays, sortBy, marketType }),
+      body: JSON.stringify({
+        cropInput,
+        waitDays,
+        sortBy,
+        marketType,
+        demoSource,
+        includeDemoFallback,
+        includeAllLocations,
+        ...(state ? { state } : {}),
+        ...(district ? { district } : {}),
+        ...(market ? { market } : {}),
+        ...(variety ? { variety } : {}),
+        ...(grade ? { grade } : {}),
+        ...(costParams ? { costParams } : {}),
+      }),
     }),
 
-  getSellDecision: (cropInput) =>
+  getRecommendation: ({ cropInput, language = 'en', save = false, demoSource = 'mapped_mandis' }) =>
+    request('/api/recommendations', {
+      method: 'POST',
+      body: JSON.stringify({ cropInput, language, save, demoSource }),
+    }),
+
+  getSellDecision: (cropInput, { demoSource = 'mapped_mandis' } = {}) =>
     request('/api/recommendations/sell-decision', {
       method: 'POST',
-      body: JSON.stringify({ cropInput }),
+      body: JSON.stringify({ cropInput, demoSource }),
     }),
 
-  calculateSimulation: ({ scenario, baseline, cropId, marketId }) =>
+  calculateSimulation: ({ scenario, baseline, cropId, marketId, save = false }) =>
     request('/api/simulator/calculate', {
       method: 'POST',
-      body: JSON.stringify({ scenario, baseline, cropId, marketId }),
+      body: JSON.stringify({ scenario, baseline, cropId, marketId, save }),
     }),
 
   getHistory: (limit = 10) => request(`/api/history?limit=${limit}`),
+  getHistoryDetail: (historyId) => request(`/api/history/${encodeURIComponent(historyId)}`),
+
+  getAssistantStatus: () => request('/api/assistant/status', {}, 5000),
+  getAssistantHistory: (limit = 20) => request(`/api/assistant/history?limit=${limit}`),
 
   askAssistant: ({ question, cropInput, language = 'en' }) =>
     request(

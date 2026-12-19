@@ -18,6 +18,18 @@ export default function MarketCard({ market, isBest, isRunnerUp }) {
   const hasPricePerKg =
     typeof market.pricePerKg === 'number' && Number.isFinite(market.pricePerKg) && market.pricePerKg > 0;
   const hasMapCoords = hasValidCoordinates(market);
+  const feeRatePct =
+    typeof market.marketFeeRate === 'number' && Number.isFinite(market.marketFeeRate)
+      ? (market.marketFeeRate * 100).toFixed(1)
+      : '0.0';
+  const loadingTotal =
+    (Number.isFinite(Number(market.loadingCost)) ? Number(market.loadingCost) : 0) +
+    (Number.isFinite(Number(market.unloadingCost)) ? Number(market.unloadingCost) : 0);
+  const hasMinMax =
+    typeof market.minPrice === 'number' &&
+    Number.isFinite(market.minPrice) &&
+    typeof market.maxPrice === 'number' &&
+    Number.isFinite(market.maxPrice);
   const mapParams = new URLSearchParams();
   if (market.state) mapParams.set('state', market.state);
   if (market.district) mapParams.set('district', market.district);
@@ -83,8 +95,33 @@ export default function MarketCard({ market, isBest, isRunnerUp }) {
           {hasPricePerKg && (
             <div className="text-xs text-muted">{t('marketCard.approxPerKg', { price: market.pricePerKg })}</div>
           )}
+          {isActual && hasMinMax && (
+            <div className="text-xs text-muted tabular-nums">
+              {t('integration.priceRange', {
+                min: formatCurrency(market.minPrice),
+                max: formatCurrency(market.maxPrice),
+              })}
+            </div>
+          )}
+          {isActual && market.priceDateDisplay && (
+            <div className="text-xs font-semibold" style={{ color: market.isHistorical ? 'var(--color-gold-dark)' : 'var(--color-emerald)', marginTop: 2 }}>
+              {market.isHistorical
+                ? t('integration.historicalWarning', { date: market.priceDateDisplay })
+                : t('integration.reportedDate', { date: market.priceDateDisplay })}
+            </div>
+          )}
         </div>
       </div>
+
+      {isActual && (market.variety || market.grade) && (
+        <div className="text-xs text-muted">
+          {t('integration.mandiVarietyGrade', {
+            variety: market.variety || t('common.notSpecified'),
+            grade: market.grade || t('common.notSpecified'),
+          })}
+          {market.dataSourceLabel ? ` • ${market.dataSourceLabel}` : ''}
+        </div>
+      )}
 
       <div className="market-net-box">
         <div>
@@ -134,12 +171,12 @@ export default function MarketCard({ market, isBest, isRunnerUp }) {
             <Tooltip text={t('terms.loadingCost')} />
           </span>
           <span className="expense-item-val tabular-nums">
-            -{formatCurrency(market.loadingCost)}
+            -{formatCurrency(loadingTotal)}
           </span>
         </div>
         <div className="expense-item">
           <span className="expense-item-label">
-            {t('marketCard.marketCharges', { pct: (market.marketFeeRate * 100).toFixed(1) })}
+            {t('marketCard.marketCharges', { pct: feeRatePct })}
             <Tooltip text={t('terms.marketFees')} />
           </span>
           <span className="expense-item-val tabular-nums">

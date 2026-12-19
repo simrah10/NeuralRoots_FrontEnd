@@ -1,3 +1,4 @@
+import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Award,
@@ -12,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useI18n } from '../context/I18nContext';
+import { api } from '../services/api';
 import { formatCurrency, formatQuantity, formatSignedCurrency } from '../utils/formatters';
 import JourneySteps from '../components/JourneySteps';
 import ActiveCropBar from '../components/ActiveCropBar';
@@ -69,8 +71,39 @@ function localizeRisk(risk, crop, cropInput, t) {
 }
 
 export default function RecommendationPage() {
-  const { cropInput, activeCrop, bestMarket, runnerUpMarket, sellDecision, confirmedComparison } = useApp();
+  const { cropInput, activeCrop, bestMarket, runnerUpMarket, sellDecision, confirmedComparison, backendOnline } = useApp();
   const { t } = useI18n();
+  const [realHistory, setRealHistory] = useState(null);
+
+  const bestIsActualFlag =
+    Boolean(bestMarket) &&
+    bestMarket.isActualPrice === true &&
+    bestMarket.isDemoFallback !== true &&
+    bestMarket.priceType !== 'demo';
+
+  useEffect(() => {
+    if (!backendOnline || !bestIsActualFlag || !activeCrop?.id) {
+      setRealHistory(null);
+      return;
+    }
+    let cancelled = false;
+    api
+      .getMandiPriceHistory({
+        crop: activeCrop.id,
+        market: bestMarket?.market || bestMarket?.name,
+        state: bestMarket?.state,
+        district: bestMarket?.district,
+      })
+      .then((res) => {
+        if (!cancelled) setRealHistory(res || null);
+      })
+      .catch(() => {
+        if (!cancelled) setRealHistory(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [backendOnline, bestIsActualFlag, activeCrop?.id, bestMarket?.market, bestMarket?.name, bestMarket?.state, bestMarket?.district]);
 
   if (!bestMarket || !sellDecision) {
     return (
@@ -136,19 +169,23 @@ export default function RecommendationPage() {
     advice: `${decisionHeadline}. ${decisionReason}`,
   });
 
+  const totalLoadAndFees =
+    (Number(bestMarket.loadingCost) || 0) +
+    (Number(bestMarket.unloadingCost) || 0) +
+    (Number(bestMarket.marketFees) || 0);
   const revenueSpeech =
     typeof bestMarket.transportCost === 'number' && Number.isFinite(bestMarket.transportCost)
       ? t('recommendation.revenueSpeech', {
           market: bestMarket.name,
           gross: formatCurrency(bestMarket.grossRevenue),
           transport: formatCurrency(bestMarket.transportCost),
-          fees: formatCurrency(bestMarket.loadingCost + bestMarket.marketFees),
+          fees: formatCurrency(totalLoadAndFees),
           net: formatCurrency(bestMarket.netProceeds),
         })
       : t('recommendation.revenueSpeechNoTransport', {
           market: bestMarket.name,
           gross: formatCurrency(bestMarket.grossRevenue),
-          fees: formatCurrency(bestMarket.loadingCost + bestMarket.marketFees),
+          fees: formatCurrency(totalLoadAndFees),
           net: formatCurrency(bestMarket.netProceeds),
         });
 
@@ -278,6 +315,13 @@ export default function RecommendationPage() {
                     {bestIsActual ? t('recommendation.actualPrice') : t('recommendation.demoPrice')}
                   </div>
                   <div className="rec-stat-value tabular-nums">{formatCurrency(bestMarket.pricePerQuintal)}{t('common.perQtl')}</div>
+                  {bestIsActual && bestMarket.priceDateDisplay && (
+                    <div className="text-xs mt-1" style={{ color: '#DCEBDD' }}>
+                      {bestMarket.isHistorical
+                        ? t('integration.historicalWarning', { date: bestMarket.priceDateDisplay })
+                        : t('integration.reportedDate', { date: bestMarket.priceDateDisplay })}
+                    </div>
+                  )}
                 </div>
                 <div>
                   <div className="rec-stat-label">{t('recommendation.totalCosts')}</div>
@@ -485,11 +529,42 @@ export default function RecommendationPage() {
               <div className="card-header">
                 <div>
                   <h2 className="card-title">{t('recommendation.trendTitle', { crop: activeCrop.name })}</h2>
-                  <p className="card-subtitle">{t('recommendation.trendSubtitle')}</p>
+                  <p className="card-subtitle">
+                    {bestIsActual && realHistory?.hasHistory
+                      ? t('integration.actualHistorySubtitle')
+                      : bestIsActual
+                      ? t('integration.singleDateHistoryTitle')
+                      : t('recommendation.trendSubtitle')}
+                  </p>
                 </div>
+                {bestIsActual && realHistory?.hasHistory && (
+                  <span className="badge badge-emerald">{t('integration.actualHistoryBadge')}</span>
+                )}
               </div>
-              <PriceTrendChart data={activeCrop.priceHistory} cropName={activeCrop.name} height={250} />
-              <p className="text-xs text-light mt-3">{t('recommendation.trendFootnote')}</p>
+              {bestIsActual ? (
+                realHistory?.hasHistory ? (
+                  <>
+                    <PriceTrendChart data={realHistory.series} cropName={activeCrop.name} height={250} />
+                    <p className="text-xs text-light mt-3">{realHistory.message}</p>
+                  </>
+                ) : (
+                  <div className="field-help-box" style={{ minHeight: 160, display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 8 }}>
+                    <div className="font-semibold text-sm text-charcoal">
+                      {t('integration.singleDateHistoryTitle')}
+                    </div>
+                    <p className="text-xs text-muted">
+                      {bestMarket.priceDateDisplay
+                        ? t('integration.singleDateHistoryDesc', { date: bestMarket.priceDateDisplay })
+                        : t('integration.noHistoryDesc')}
+                    </p>
+                  </div>
+                )
+              ) : (
+                <>
+                  <PriceTrendChart data={activeCrop.priceHistory} cropName={activeCrop.name} height={250} />
+                  <p className="text-xs text-light mt-3">{t('recommendation.trendFootnote')}</p>
+                </>
+              )}
             </section>
 
             <section className="card">
@@ -515,7 +590,14 @@ export default function RecommendationPage() {
                 </div>
                 <div className="expense-item">
                   <span className="expense-item-label">{t('recommendation.loadingFees')}</span>
-                  <span className="expense-item-val tabular-nums">-{formatCurrency(bestMarket.loadingCost + bestMarket.marketFees)}</span>
+                  <span className="expense-item-val tabular-nums">
+                    -
+                    {formatCurrency(
+                      (Number(bestMarket.loadingCost) || 0) +
+                        (Number(bestMarket.unloadingCost) || 0) +
+                        (Number(bestMarket.marketFees) || 0)
+                    )}
+                  </span>
                 </div>
                 <div className="expense-item">
                   <span className="expense-item-label">{t('recommendation.netProceeds')}</span>

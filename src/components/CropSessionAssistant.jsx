@@ -97,6 +97,14 @@ function formatErrorInfo(err, t, fallback) {
     };
   }
   if (status === 503) {
+    if (err?.details?.code === 'missing_api_key') {
+      return {
+        status,
+        title: t('integration.geminiNotConfiguredTitle'),
+        message: t('integration.geminiNotConfiguredDesc'),
+        code: 'missing_api_key',
+      };
+    }
     return {
       status,
       title: t('cropAssistant.errors.unavailableTitle'),

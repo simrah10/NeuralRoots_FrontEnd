@@ -16,9 +16,8 @@ import heroImage from '../assets/hero-farmer.jpg';
 import marketImage from '../assets/market-scene.jpg';
 import PriceTrendChart from '../components/PriceTrendChart';
 import { CROPS } from '../data/cropsData';
-import { DEFAULT_CROP_FORM } from '../data/tipsAndHistory';
-import { compareAllMarkets } from '../utils/calculations';
 import { formatCurrency } from '../utils/formatters';
+import { useApp } from '../context/AppContext';
 import { useI18n } from '../context/I18nContext';
 
 const MAIN_ACTIONS = [
@@ -44,9 +43,11 @@ const KEY_BENEFITS = [
 
 export default function LandingPage() {
   const { t } = useI18n();
-  const [selectedCropId, setSelectedCropId] = useState('wheat');
-  const previewCrop = CROPS.find((c) => c.id === selectedCropId) || CROPS[0];
-  const sampleBest = compareAllMarkets(DEFAULT_CROP_FORM, 0)[0];
+  const { crops, activeCrop, bestMarket, cropInput } = useApp();
+  const availableCrops = Array.isArray(crops) && crops.length > 0 ? crops : CROPS;
+  const [selectedCropId, setSelectedCropId] = useState(activeCrop?.id || 'wheat');
+  const previewCrop = availableCrops.find((c) => c.id === selectedCropId) || availableCrops[0];
+  const sampleBest = bestMarket;
   const cropTip = t(`cropTips.${previewCrop.id}`) !== `cropTips.${previewCrop.id}`
     ? t(`cropTips.${previewCrop.id}`)
     : previewCrop.tip;
@@ -97,20 +98,23 @@ export default function LandingPage() {
             <div className="hero-image-frame">
               <img src={heroImage} alt={t('landing.heroImageAlt')} />
             </div>
-            <div className="hero-floating-card">
-              <div className="hero-floating-label">
-                {t('landing.sampleResult', {
-                  crop: CROPS[0].name,
-                  qty: DEFAULT_CROP_FORM.quantity,
-                })}
+            {sampleBest && (
+              <div className="hero-floating-card">
+                <div className="hero-floating-label">
+                  {t('landing.sampleResult', {
+                    crop: activeCrop?.name || availableCrops[0].name,
+                    qty: cropInput?.quantity ?? '',
+                  })}
+                </div>
+                <div className="hero-floating-value tabular-nums">
+                  {t('landing.netEst', { amount: formatCurrency(sampleBest.netProceeds) })}
+                </div>
+                <div className="hero-floating-sub">
+                  <TrendingUp size={13} /> {t('landing.bestLabel', { market: sampleBest.name })}
+                  {sampleBest.isActualPrice ? ` • ${t('recommendation.actualPrice')}` : ` • ${t('recommendation.demoPrice')}`}
+                </div>
               </div>
-              <div className="hero-floating-value tabular-nums">
-                {t('landing.netEst', { amount: formatCurrency(sampleBest.netProceeds) })}
-              </div>
-              <div className="hero-floating-sub">
-                <TrendingUp size={13} /> {t('landing.bestLabel', { market: sampleBest.name })}
-              </div>
-            </div>
+            )}
           </div>
         </div>
       </section>
@@ -193,7 +197,7 @@ export default function LandingPage() {
           <div className="card" style={{ padding: 'var(--space-6)' }}>
             <div className="flex items-center justify-between gap-4 flex-wrap mb-6">
               <div className="filter-pills">
-                {CROPS.slice(0, 5).map((crop) => (
+                {availableCrops.slice(0, 5).map((crop) => (
                   <button
                     key={crop.id}
                     type="button"
