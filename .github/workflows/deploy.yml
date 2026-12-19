@@ -35,6 +35,8 @@ jobs:
         run: npm ci
 
       - name: Build production frontend
+        env:
+          VITE_API_BASE_URL: https://neuralroots-backend.onrender.com
         run: npm run build
 
       - name: Upload Pages artifact
